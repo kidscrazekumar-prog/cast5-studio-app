@@ -7,6 +7,7 @@ import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.asRequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.File
 import java.io.FileInputStream
@@ -14,13 +15,17 @@ import java.util.concurrent.TimeUnit
 import kotlin.coroutines.coroutineContext
 
 class YouTubeApiClient(
-    private val moshi: Moshi = Moshi.Builder().build()
+    private val moshi: Moshi = sharedMoshi,
+    private val client: OkHttpClient = sharedClient
 ) {
-    private val client: OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(30, TimeUnit.SECONDS)
-        .readTimeout(120, TimeUnit.SECONDS)
-        .writeTimeout(120, TimeUnit.SECONDS)
-        .build()
+    companion object {
+        private val sharedMoshi: Moshi = Moshi.Builder().build()
+        private val sharedClient: OkHttpClient = OkHttpClient.Builder()
+            .connectTimeout(30, TimeUnit.SECONDS)
+            .readTimeout(120, TimeUnit.SECONDS)
+            .writeTimeout(120, TimeUnit.SECONDS)
+            .build()
+    }
 
     private val channelsAdapter = moshi.adapter(YouTubeChannelsResponse::class.java)
     private val insertRequestAdapter = moshi.adapter(VideoInsertRequest::class.java)
@@ -125,8 +130,8 @@ class YouTubeApiClient(
                     ?: throw YouTubeApiException(500, "YouTube did not return an upload session URL.")
             }
 
-            // Stream in 1 MB chunks (multiple of 256 KB per YouTube Resumable Upload specification)
-            val chunkSize = 1024 * 1024
+            // Stream in 2 MB chunks (multiple of 256 KB per YouTube Resumable Upload specification)
+            val chunkSize = 2 * 1024 * 1024
             val buffer = ByteArray(chunkSize)
             var offset = 0L
 
@@ -184,6 +189,38 @@ class YouTubeApiClient(
             }
 
             throw YouTubeApiException(500, "Upload stream ended before YouTube confirmed completion.")
+        }
+    }
+
+    suspend fun uploadThumbnail(
+        accessToken: String,
+        videoId: String,
+        thumbnailFile: File
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            if (!thumbnailFile.exists() || thumbnailFile.length() <= 0L) {
+                throw YouTubeApiException(400, "Thumbnail file is missing or empty.")
+            }
+            val mime = if (thumbnailFile.extension.equals("png", ignoreCase = true)) {
+                "image/png"
+            } else {
+                "image/jpeg"
+            }
+            val request = Request.Builder()
+                .url("https://www.googleapis.com/upload/youtube/v3/thumbnails/set?videoId=$videoId&uploadType=media")
+                .header("Authorization", "Bearer $accessToken")
+                .post(thumbnailFile.asRequestBody(mime.toMediaType()))
+                .build()
+
+            client.newCall(request).execute().use { response ->
+                val bodyStr = response.body?.string().orEmpty()
+                if (!response.isSuccessful) {
+                    throw YouTubeApiException(
+                        response.code,
+                        parseGoogleError(response.code, bodyStr)
+                    )
+                }
+            }
         }
     }
 

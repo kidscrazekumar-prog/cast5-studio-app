@@ -1,6 +1,8 @@
 package com.example.data.repository
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.provider.OpenableColumns
@@ -19,11 +21,11 @@ import com.example.data.local.PreferencesManager
 import com.example.data.local.UploadBatchEntity
 import com.example.data.local.UploadBatchWithTasks
 import com.example.data.local.UploadTaskStatus
-import com.example.data.network.YouTubeApiClient
 import com.example.worker.MultiChannelUploadWorker
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.util.UUID
@@ -34,6 +36,12 @@ data class PickedVideoMeta(
     val sizeBytes: Long,
     val mimeType: String,
     val durationMs: Long
+)
+
+data class PickedThumbnailMeta(
+    val uri: Uri,
+    val displayName: String,
+    val sizeBytes: Long
 )
 
 class StudioRepository(private val context: Context) {
@@ -105,8 +113,31 @@ class StudioRepository(private val context: Context) {
         }
     }
 
+    suspend fun inspectThumbnailUri(uri: Uri): Result<PickedThumbnailMeta> = withContext(Dispatchers.IO) {
+        runCatching {
+            val cr = context.contentResolver
+            var name = "thumbnail.jpg"
+            var size = 0L
+            cr.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)
+                ?.use { cursor ->
+                    if (cursor.moveToFirst()) {
+                        val nameIdx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                        val sizeIdx = cursor.getColumnIndex(OpenableColumns.SIZE)
+                        if (nameIdx >= 0) {
+                            cursor.getString(nameIdx)?.let { if (it.isNotBlank()) name = it }
+                        }
+                        if (sizeIdx >= 0) {
+                            size = cursor.getLong(sizeIdx)
+                        }
+                    }
+                }
+            PickedThumbnailMeta(uri = uri, displayName = name, sizeBytes = size)
+        }
+    }
+
     suspend fun startMultiChannelUpload(
         videoMeta: PickedVideoMeta,
+        thumbnailMeta: PickedThumbnailMeta? = null,
         title: String,
         description: String,
         tagsCsv: String,
@@ -129,12 +160,18 @@ class StudioRepository(private val context: Context) {
 
             context.contentResolver.openInputStream(videoMeta.uri)?.use { input ->
                 FileOutputStream(stagedFile).use { output ->
-                    input.copyTo(output, bufferSize = 256 * 1024)
+                    input.copyTo(output, bufferSize = 1024 * 1024)
                 }
             } ?: error("Unable to open selected video file.")
 
             val actualSize = stagedFile.length()
             require(actualSize > 0L) { "Selected video file is empty." }
+
+            val stagedThumbFile = thumbnailMeta?.let { meta ->
+                val thumbOut = File(stagingDir, "${batchId}_thumb.jpg")
+                stageCompressedThumbnail(meta.uri, thumbOut)
+                thumbOut.takeIf { it.exists() && it.length() > 0L }
+            }
 
             val effectivePrivacy = if (publishAtEpochMs != null) "private" else privacyStatus
             val batch = UploadBatchEntity(
@@ -150,7 +187,8 @@ class StudioRepository(private val context: Context) {
                 privacyStatus = effectivePrivacy,
                 categoryId = categoryId,
                 madeForKids = madeForKids,
-                publishAtEpochMs = publishAtEpochMs
+                publishAtEpochMs = publishAtEpochMs,
+                thumbnailLocalPath = stagedThumbFile?.absolutePath
             )
 
             val tasks = selectedChannels.map { channel ->
@@ -176,6 +214,55 @@ class StudioRepository(private val context: Context) {
         }
     }
 
+    private fun stageCompressedThumbnail(uri: Uri, destination: File) {
+        val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        context.contentResolver.openInputStream(uri)?.use { input ->
+            BitmapFactory.decodeStream(input, null, boundsOpts)
+        }
+        val reqW = 1280
+        val reqH = 720
+        var sample = 1
+        while (boundsOpts.outWidth / sample > reqW * 2 || boundsOpts.outHeight / sample > reqH * 2) {
+            sample *= 2
+        }
+        val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sample }
+        val decoded = context.contentResolver.openInputStream(uri)?.use { input ->
+            BitmapFactory.decodeStream(input, null, decodeOpts)
+        } ?: error("Unable to read selected thumbnail image.")
+
+        val scale = minOf(
+            reqW.toFloat() / decoded.width.coerceAtLeast(1),
+            reqH.toFloat() / decoded.height.coerceAtLeast(1),
+            1f
+        )
+        val finalBitmap = if (scale < 0.99f) {
+            Bitmap.createScaledBitmap(
+                decoded,
+                (decoded.width * scale).toInt().coerceAtLeast(1),
+                (decoded.height * scale).toInt().coerceAtLeast(1),
+                true
+            ).also { if (it !== decoded) decoded.recycle() }
+        } else {
+            decoded
+        }
+
+        try {
+            val baos = ByteArrayOutputStream()
+            var quality = 90
+            do {
+                baos.reset()
+                finalBitmap.compress(Bitmap.CompressFormat.JPEG, quality, baos)
+                quality -= 10
+            } while (baos.size() > 1_800_000 && quality >= 50)
+
+            FileOutputStream(destination).use { out ->
+                out.write(baos.toByteArray())
+            }
+        } finally {
+            finalBitmap.recycle()
+        }
+    }
+
     suspend fun retryTask(taskId: String) = withContext(Dispatchers.IO) {
         val task = uploadDao.getTaskById(taskId) ?: return@withContext
         uploadDao.updateTaskState(
@@ -195,6 +282,7 @@ class StudioRepository(private val context: Context) {
         val batch = uploadDao.getBatchWithTasks(batchId)?.batch
         if (batch != null) {
             runCatching { File(batch.localFilePath).delete() }
+            batch.thumbnailLocalPath?.let { path -> runCatching { File(path).delete() } }
         }
         uploadDao.deleteBatch(batchId)
     }

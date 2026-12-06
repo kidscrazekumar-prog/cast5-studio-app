@@ -22,6 +22,7 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
 
 class MultiChannelUploadWorker(
     appContext: Context,
@@ -42,6 +43,7 @@ class MultiChannelUploadWorker(
         val batchWithTasks = uploadDao.getBatchWithTasks(batchId) ?: return Result.failure()
         val batch = batchWithTasks.batch
         val videoFile = File(batch.localFilePath)
+        val thumbnailFile = batch.thumbnailLocalPath?.takeIf { it.isNotBlank() }?.let { File(it) }
 
         val targetTasks = batchWithTasks.tasks.filter { task ->
             if (onlyTaskId != null) {
@@ -60,6 +62,7 @@ class MultiChannelUploadWorker(
         val notificationId = batchId.hashCode()
         val channelProgress = ConcurrentHashMap<String, Int>()
         targetTasks.forEach { channelProgress[it.taskId] = 0 }
+        val lastForegroundUpdateMs = AtomicLong(0L)
 
         setForeground(
             createForegroundInfo(
@@ -135,6 +138,7 @@ class MultiChannelUploadWorker(
                         if (epoch > System.currentTimeMillis()) formatIso8601Utc(epoch) else null
                     }
                     var lastReportTime = 0L
+                    var lastReportedPercent = -1
                     val result = apiClient.uploadVideoResumable(
                         accessToken = activeToken,
                         videoFile = videoFile,
@@ -148,8 +152,11 @@ class MultiChannelUploadWorker(
                         publishAt = publishAtIso,
                         onProgress = { uploadedBytes, totalBytes, percent ->
                             val now = System.currentTimeMillis()
-                            if (percent == 100 || now - lastReportTime >= 350L) {
+                            val shouldPersist = percent == 100 ||
+                                (now - lastReportTime >= 900L && percent != lastReportedPercent)
+                            if (shouldPersist) {
                                 lastReportTime = now
+                                lastReportedPercent = percent
                                 channelProgress[task.taskId] = percent
                                 uploadDao.updateTaskState(
                                     taskId = task.taskId,
@@ -160,24 +167,43 @@ class MultiChannelUploadWorker(
                                     uploadedVideoId = null,
                                     errorMessage = null
                                 )
-                                val avgPercent = if (channelProgress.isNotEmpty()) {
-                                    channelProgress.values.sum() / channelProgress.size
-                                } else {
-                                    percent
-                                }
-                                setForeground(
-                                    createForegroundInfo(
-                                        notificationId = notificationId,
-                                        contentText = "${targetTasks.size} channels • $avgPercent%",
-                                        progress = avgPercent
+                                val prevNotif = lastForegroundUpdateMs.get()
+                                if (percent == 100 || (now - prevNotif >= 1000L && lastForegroundUpdateMs.compareAndSet(prevNotif, now))) {
+                                    val avgPercent = if (channelProgress.isNotEmpty()) {
+                                        channelProgress.values.sum() / channelProgress.size
+                                    } else {
+                                        percent
+                                    }
+                                    setForeground(
+                                        createForegroundInfo(
+                                            notificationId = notificationId,
+                                            contentText = "${targetTasks.size} channels • $avgPercent%",
+                                            progress = avgPercent
+                                        )
                                     )
-                                )
+                                }
                             }
                         }
                     )
 
                     result.fold(
                         onSuccess = { videoId ->
+                            var thumbnailWarning: String? = null
+                            if (videoId != "uploaded" &&
+                                thumbnailFile != null &&
+                                thumbnailFile.exists() &&
+                                thumbnailFile.length() > 0L
+                            ) {
+                                val thumbResult = apiClient.uploadThumbnail(
+                                    accessToken = activeToken,
+                                    videoId = videoId,
+                                    thumbnailFile = thumbnailFile
+                                )
+                                if (thumbResult.isFailure) {
+                                    thumbnailWarning = "Thumbnail not applied: " +
+                                        (thumbResult.exceptionOrNull()?.message ?: "verify YouTube channel")
+                                }
+                            }
                             channelProgress[task.taskId] = 100
                             uploadDao.updateTaskState(
                                 taskId = task.taskId,
@@ -186,7 +212,7 @@ class MultiChannelUploadWorker(
                                 uploadedBytes = batch.fileSizeBytes,
                                 totalBytes = batch.fileSizeBytes,
                                 uploadedVideoId = videoId,
-                                errorMessage = null
+                                errorMessage = thumbnailWarning
                             )
                         },
                         onFailure = { err ->
@@ -205,11 +231,12 @@ class MultiChannelUploadWorker(
             }.awaitAll()
         }
 
-        // Clean up temp video file only if all tasks in this batch succeeded
+        // Clean up temp video & thumbnail files only if all tasks in this batch succeeded
         val updatedBatch = uploadDao.getBatchWithTasks(batchId)
         if (updatedBatch != null && updatedBatch.tasks.all { it.status == UploadTaskStatus.COMPLETED.name }) {
             runCatching {
                 if (videoFile.exists()) videoFile.delete()
+                if (thumbnailFile != null && thumbnailFile.exists()) thumbnailFile.delete()
             }
         }
 

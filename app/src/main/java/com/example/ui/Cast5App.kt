@@ -68,7 +68,6 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.example.data.local.AppLanguage
 import com.example.data.local.PreferencesManager
-import com.example.data.local.UploadTaskStatus
 import com.example.ui.components.ChannelConnectSheet
 import com.example.ui.components.PendingAiReportTarget
 import com.example.ui.components.ReportContentDialog
@@ -88,6 +87,8 @@ import com.example.ui.viewmodel.StudioViewModel
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 const val ROUTE_UPLOAD = "upload"
@@ -182,79 +183,53 @@ private fun Cast5StudioHome(
     settingsViewModel: SettingsViewModel,
     onSignOut: () -> Unit
 ) {
-    val state by studioViewModel.uiState.collectAsStateWithLifecycle()
-    val channelsState by channelsViewModel.uiState.collectAsStateWithLifecycle()
-    val coachState by aiCoachViewModel.uiState.collectAsStateWithLifecycle()
-    val settingsState by settingsViewModel.uiState.collectAsStateWithLifecycle()
-    val text = remember(state.language) { StudioText(state.language) }
+    val language by studioViewModel.languageFlow.collectAsStateWithLifecycle()
+    val linkedChannelCount by studioViewModel.linkedChannelCountFlow.collectAsStateWithLifecycle()
+    val activeUploadCount by studioViewModel.activeUploadCountFlow.collectAsStateWithLifecycle()
+    val text = remember(language) { StudioText(language) }
     val navController = rememberNavController()
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = navBackStackEntry?.destination?.route ?: ROUTE_UPLOAD
     val snackbarHostState = remember { SnackbarHostState() }
     var pendingReportTarget by remember { mutableStateOf<PendingAiReportTarget?>(null) }
 
-    LaunchedEffect(state.snackbarMessage) {
-        val msg = state.snackbarMessage
-        if (!msg.isNullOrBlank()) {
-            snackbarHostState.showSnackbar(msg)
-            studioViewModel.clearSnackbar()
-        }
-    }
-
-    LaunchedEffect(channelsState.statusMessage) {
-        val msg = channelsState.statusMessage
-        if (!msg.isNullOrBlank()) {
-            snackbarHostState.showSnackbar(msg)
-            channelsViewModel.clearStatusMessage()
-        }
-    }
-
-    LaunchedEffect(settingsState.snackbarMessage) {
-        val msg = settingsState.snackbarMessage
-        if (!msg.isNullOrBlank()) {
-            snackbarHostState.showSnackbar(msg)
-            settingsViewModel.clearSnackbar()
-        }
-    }
-
-    val activeUploadCount = remember(state.batches) {
-        state.batches.sumOf { batch ->
-            batch.tasks.count {
-                it.status == UploadTaskStatus.QUEUED.name ||
-                    it.status == UploadTaskStatus.INITIALIZING.name ||
-                    it.status == UploadTaskStatus.UPLOADING.name
-            }
-        }
-    }
-
-    val navItems = listOf(
-        StudioNavItem(
-            route = ROUTE_UPLOAD,
-            label = text.tabUpload,
-            selectedIcon = Icons.Filled.CloudUpload,
-            unselectedIcon = Icons.Outlined.CloudUpload
-        ),
-        StudioNavItem(
-            route = ROUTE_CHANNELS,
-            label = text.tabChannels,
-            selectedIcon = Icons.Filled.Tv,
-            unselectedIcon = Icons.Outlined.Tv,
-            badgeCount = channelsState.channels.size
-        ),
-        StudioNavItem(
-            route = ROUTE_QUEUE,
-            label = text.tabQueue,
-            selectedIcon = Icons.Filled.ListAlt,
-            unselectedIcon = Icons.Outlined.ListAlt,
-            badgeCount = activeUploadCount
-        ),
-        StudioNavItem(
-            route = ROUTE_COACH,
-            label = text.tabCoach,
-            selectedIcon = Icons.Filled.AutoAwesome,
-            unselectedIcon = Icons.Outlined.AutoAwesome
-        )
+    SnackbarEventRelay(
+        studioViewModel = studioViewModel,
+        channelsViewModel = channelsViewModel,
+        settingsViewModel = settingsViewModel,
+        snackbarHostState = snackbarHostState
     )
+
+    val navItems = remember(text, linkedChannelCount, activeUploadCount) {
+        listOf(
+            StudioNavItem(
+                route = ROUTE_UPLOAD,
+                label = text.tabUpload,
+                selectedIcon = Icons.Filled.CloudUpload,
+                unselectedIcon = Icons.Outlined.CloudUpload
+            ),
+            StudioNavItem(
+                route = ROUTE_CHANNELS,
+                label = text.tabChannels,
+                selectedIcon = Icons.Filled.Tv,
+                unselectedIcon = Icons.Outlined.Tv,
+                badgeCount = linkedChannelCount
+            ),
+            StudioNavItem(
+                route = ROUTE_QUEUE,
+                label = text.tabQueue,
+                selectedIcon = Icons.Filled.ListAlt,
+                unselectedIcon = Icons.Outlined.ListAlt,
+                badgeCount = activeUploadCount
+            ),
+            StudioNavItem(
+                route = ROUTE_COACH,
+                label = text.tabCoach,
+                selectedIcon = Icons.Filled.AutoAwesome,
+                unselectedIcon = Icons.Outlined.AutoAwesome
+            )
+        )
+    }
 
     fun navigateTo(route: String) {
         navController.navigate(route) {
@@ -296,9 +271,9 @@ private fun Cast5StudioHome(
                             modifier = Modifier.padding(end = 6.dp)
                         ) {
                             Text(
-                                text = "${channelsState.channels.size}/5 CH",
+                                text = "$linkedChannelCount/5 CH",
                                 style = MonoMetricStyle,
-                                color = if (channelsState.channels.size == 5) MaterialTheme.colorScheme.tertiary
+                                color = if (linkedChannelCount == 5) MaterialTheme.colorScheme.tertiary
                                 else MaterialTheme.colorScheme.secondary,
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                             )
@@ -312,7 +287,7 @@ private fun Cast5StudioHome(
                                 .testTag("language_toggle_button")
                         ) {
                             Text(
-                                text = if (state.language == AppLanguage.HINDI) "हिं / EN" else "EN / हिं",
+                                text = if (language == AppLanguage.HINDI) "हिं / EN" else "EN / हिं",
                                 style = MonoMetricStyle,
                                 color = MaterialTheme.colorScheme.onPrimaryContainer,
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
@@ -400,10 +375,13 @@ private fun Cast5StudioHome(
                         startDestination = ROUTE_UPLOAD
                     ) {
                         composable(ROUTE_UPLOAD) {
+                            val state by studioViewModel.uiState.collectAsStateWithLifecycle()
                             UploadHubScreen(
                                 state = state,
                                 text = text,
                                 onVideoPicked = studioViewModel::onVideoPicked,
+                                onThumbnailPicked = studioViewModel::onThumbnailPicked,
+                                onClearThumbnail = studioViewModel::clearThumbnail,
                                 onTitleChange = studioViewModel::updateTitle,
                                 onDescriptionChange = studioViewModel::updateDescription,
                                 onTagsChange = studioViewModel::updateTags,
@@ -431,6 +409,7 @@ private fun Cast5StudioHome(
                             )
                         }
                         composable(ROUTE_CHANNELS) {
+                            val channelsState by channelsViewModel.uiState.collectAsStateWithLifecycle()
                             ChannelsScreen(
                                 state = channelsState,
                                 text = text,
@@ -441,8 +420,9 @@ private fun Cast5StudioHome(
                             )
                         }
                         composable(ROUTE_QUEUE) {
+                            val batches by studioViewModel.batchesFlow.collectAsStateWithLifecycle()
                             QueueScreen(
-                                state = state,
+                                batches = batches,
                                 text = text,
                                 onRetryTask = studioViewModel::retryTask,
                                 onDeleteBatch = studioViewModel::deleteBatch,
@@ -450,6 +430,7 @@ private fun Cast5StudioHome(
                             )
                         }
                         composable(ROUTE_COACH) {
+                            val coachState by aiCoachViewModel.uiState.collectAsStateWithLifecycle()
                             AiCoachScreen(
                                 state = coachState,
                                 text = text,
@@ -467,6 +448,7 @@ private fun Cast5StudioHome(
                             )
                         }
                         composable(ROUTE_SETTINGS) {
+                            val settingsState by settingsViewModel.uiState.collectAsStateWithLifecycle()
                             SettingsScreen(
                                 state = settingsState,
                                 text = text,
@@ -492,42 +474,131 @@ private fun Cast5StudioHome(
         }
     }
 
-    val connectingSlot = channelsState.connectingSlot
+    ChannelConnectSheetHost(
+        channelsViewModel = channelsViewModel,
+        text = text
+    )
+
+    val reportTarget = pendingReportTarget
+    if (reportTarget != null) {
+        ReportContentDialogHost(
+            reportTarget = reportTarget,
+            settingsViewModel = settingsViewModel,
+            text = text,
+            onClearTarget = { pendingReportTarget = null }
+        )
+    }
+}
+
+@Composable
+private fun SnackbarEventRelay(
+    studioViewModel: StudioViewModel,
+    channelsViewModel: ChannelsViewModel,
+    settingsViewModel: SettingsViewModel,
+    snackbarHostState: SnackbarHostState
+) {
+    val studioMsgFlow = remember(studioViewModel) {
+        studioViewModel.uiState.map { it.snackbarMessage }.distinctUntilChanged()
+    }
+    val channelMsgFlow = remember(channelsViewModel) {
+        channelsViewModel.uiState.map { it.statusMessage }.distinctUntilChanged()
+    }
+    val settingsMsgFlow = remember(settingsViewModel) {
+        settingsViewModel.uiState.map { it.snackbarMessage }.distinctUntilChanged()
+    }
+
+    val studioMsg by studioMsgFlow.collectAsStateWithLifecycle(initialValue = null)
+    val channelMsg by channelMsgFlow.collectAsStateWithLifecycle(initialValue = null)
+    val settingsMsg by settingsMsgFlow.collectAsStateWithLifecycle(initialValue = null)
+
+    LaunchedEffect(studioMsg) {
+        val msg = studioMsg
+        if (!msg.isNullOrBlank()) {
+            snackbarHostState.showSnackbar(msg)
+            studioViewModel.clearSnackbar()
+        }
+    }
+
+    LaunchedEffect(channelMsg) {
+        val msg = channelMsg
+        if (!msg.isNullOrBlank()) {
+            snackbarHostState.showSnackbar(msg)
+            channelsViewModel.clearStatusMessage()
+        }
+    }
+
+    LaunchedEffect(settingsMsg) {
+        val msg = settingsMsg
+        if (!msg.isNullOrBlank()) {
+            snackbarHostState.showSnackbar(msg)
+            settingsViewModel.clearSnackbar()
+        }
+    }
+}
+
+@Composable
+private fun ChannelConnectSheetHost(
+    channelsViewModel: ChannelsViewModel,
+    text: StudioText
+) {
+    val sheetStateFlow = remember(channelsViewModel) {
+        channelsViewModel.uiState
+            .map { Triple(it.connectingSlot, it.isVerifyingConnection, it.connectError) }
+            .distinctUntilChanged()
+    }
+    val (connectingSlot, isVerifying, connectError) = sheetStateFlow
+        .collectAsStateWithLifecycle(initialValue = Triple(null, false, null))
+        .value
+
     if (connectingSlot != null) {
         ChannelConnectSheet(
             slotIndex = connectingSlot,
             text = text,
-            isVerifying = channelsState.isVerifyingConnection,
-            errorMessage = channelsState.connectError,
+            isVerifying = isVerifying,
+            errorMessage = connectError,
             onDismiss = channelsViewModel::closeConnectSlot,
             onSetVerifying = channelsViewModel::setVerifyingConnection,
             onError = channelsViewModel::setConnectError,
             onTokenObtained = channelsViewModel::linkChannelWithToken
         )
     }
+}
 
-    val reportTarget = pendingReportTarget
-    if (reportTarget != null) {
-        ReportContentDialog(
-            target = reportTarget,
-            text = text,
-            isSubmitting = settingsState.isSubmittingReport,
-            errorMessage = settingsState.reportErrorMessage,
-            onDismiss = {
-                settingsViewModel.clearReportError()
-                pendingReportTarget = null
-            },
-            onSubmit = { reason, details ->
-                settingsViewModel.submitAiReport(
-                    source = reportTarget.source,
-                    reason = reason,
-                    contentExcerpt = reportTarget.contentExcerpt,
-                    details = details,
-                    onReported = { pendingReportTarget = null }
-                )
-            }
-        )
+@Composable
+private fun ReportContentDialogHost(
+    reportTarget: PendingAiReportTarget,
+    settingsViewModel: SettingsViewModel,
+    text: StudioText,
+    onClearTarget: () -> Unit
+) {
+    val reportUiFlow = remember(settingsViewModel) {
+        settingsViewModel.uiState
+            .map { it.isSubmittingReport to it.reportErrorMessage }
+            .distinctUntilChanged()
     }
+    val (isSubmittingReport, reportErrorMessage) = reportUiFlow
+        .collectAsStateWithLifecycle(initialValue = false to null)
+        .value
+
+    ReportContentDialog(
+        target = reportTarget,
+        text = text,
+        isSubmitting = isSubmittingReport,
+        errorMessage = reportErrorMessage,
+        onDismiss = {
+            settingsViewModel.clearReportError()
+            onClearTarget()
+        },
+        onSubmit = { reason, details ->
+            settingsViewModel.submitAiReport(
+                source = reportTarget.source,
+                reason = reason,
+                contentExcerpt = reportTarget.contentExcerpt,
+                details = details,
+                onReported = onClearTarget
+            )
+        }
+    )
 }
 
 @Composable

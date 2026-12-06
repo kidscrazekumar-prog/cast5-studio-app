@@ -33,12 +33,14 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.VideoFile
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Flag
+import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.Schedule
@@ -59,6 +61,7 @@ import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedButton
@@ -73,6 +76,7 @@ import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -85,7 +89,6 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -110,6 +113,8 @@ fun UploadHubScreen(
     state: StudioUiState,
     text: StudioText,
     onVideoPicked: (android.net.Uri) -> Unit,
+    onThumbnailPicked: (android.net.Uri) -> Unit,
+    onClearThumbnail: () -> Unit,
     onTitleChange: (String) -> Unit,
     onDescriptionChange: (String) -> Unit,
     onTagsChange: (String) -> Unit,
@@ -131,6 +136,11 @@ fun UploadHubScreen(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri ->
         if (uri != null) onVideoPicked(uri)
+    }
+    val thumbnailPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) onThumbnailPicked(uri)
     }
 
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
@@ -167,8 +177,8 @@ fun UploadHubScreen(
                             .fillMaxWidth()
                             .height(156.dp)
                     ) {
-                        Image(
-                            painter = painterResource(id = R.drawable.img_studio_hero),
+                        AsyncImage(
+                            model = R.drawable.img_studio_hero,
                             contentDescription = "Broadcast studio banner",
                             contentScale = ContentScale.Crop,
                             modifier = Modifier.fillMaxSize()
@@ -367,6 +377,20 @@ fun UploadHubScreen(
                         }
                     }
                 }
+            }
+
+            // Custom Thumbnail Picker (Zero-Permission Android Photo Picker)
+            item {
+                CustomThumbnailCard(
+                    state = state,
+                    text = text,
+                    onPickThumbnail = {
+                        thumbnailPickerLauncher.launch(
+                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                        )
+                    },
+                    onClearThumbnail = onClearThumbnail
+                )
             }
 
             // Shared Metadata Form
@@ -575,14 +599,16 @@ fun UploadHubScreen(
                             }
                         } else {
                             (1..5).forEach { slot ->
-                                val channel = channelMap[slot]
-                                TargetChannelRow(
-                                    slotIndex = slot,
-                                    channel = channel,
-                                    text = text,
-                                    onToggle = { enabled -> onToggleChannel(slot, enabled) },
-                                    onLinkSlot = { onOpenSlotLink(slot) }
-                                )
+                                key(slot) {
+                                    val channel = channelMap[slot]
+                                    TargetChannelRow(
+                                        slotIndex = slot,
+                                        channel = channel,
+                                        text = text,
+                                        onToggle = { enabled -> onToggleChannel(slot, enabled) },
+                                        onLinkSlot = { onOpenSlotLink(slot) }
+                                    )
+                                }
                             }
                         }
                     }
@@ -637,6 +663,170 @@ fun UploadHubScreen(
                     }
                 }
                 Spacer(Modifier.height(16.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun CustomThumbnailCard(
+    state: StudioUiState,
+    text: StudioText,
+    onPickThumbnail: () -> Unit,
+    onClearThumbnail: () -> Unit
+) {
+    val thumb = state.selectedThumbnail
+    Card(
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(
+                width = 1.dp,
+                color = if (thumb != null) MaterialTheme.colorScheme.tertiary.copy(alpha = 0.6f)
+                else MaterialTheme.colorScheme.outline.copy(alpha = 0.45f),
+                shape = MaterialTheme.shapes.large
+            )
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            if (thumb == null) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Surface(
+                        shape = MaterialTheme.shapes.medium,
+                        color = MaterialTheme.colorScheme.secondary.copy(alpha = 0.14f),
+                        modifier = Modifier.size(46.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Outlined.Image,
+                                contentDescription = text.pickThumbnailTitle,
+                                tint = MaterialTheme.colorScheme.secondary,
+                                modifier = Modifier.size(24.dp)
+                            )
+                        }
+                    }
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = text.pickThumbnailTitle,
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = text.pickThumbnailSubtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                OutlinedButton(
+                    onClick = onPickThumbnail,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("pick_thumbnail_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Image,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(text.addThumbnailBtn)
+                }
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .width(120.dp)
+                            .height(68.dp)
+                            .clip(MaterialTheme.shapes.small)
+                            .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        val bmp = state.thumbnailPreviewBitmap
+                        if (bmp != null) {
+                            Image(
+                                bitmap = bmp.asImageBitmap(),
+                                contentDescription = thumb.displayName,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        } else {
+                            AsyncImage(
+                                model = thumb.uri,
+                                contentDescription = thumb.displayName,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
+                    }
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Text(
+                            text = thumb.displayName,
+                            style = MaterialTheme.typography.titleSmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        if (thumb.sizeBytes > 0L) {
+                            Text(
+                                text = formatFileSize(thumb.sizeBytes),
+                                style = MonoMetricStyle,
+                                color = MaterialTheme.colorScheme.secondary
+                            )
+                        }
+                        Text(
+                            text = text.thumbnailReadyNote,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.tertiary,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    IconButton(
+                        onClick = onClearThumbnail,
+                        modifier = Modifier.testTag("remove_thumbnail_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Close,
+                            contentDescription = text.removeThumbnailDesc,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                OutlinedButton(
+                    onClick = onPickThumbnail,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("change_thumbnail_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Image,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(text.changeThumbnailBtn)
+                }
             }
         }
     }

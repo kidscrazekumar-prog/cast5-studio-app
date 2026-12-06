@@ -2,16 +2,20 @@ package com.example.ui.viewmodel
 
 import android.app.Application
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.media.MediaMetadataRetriever
 import android.net.Uri
+import android.os.Build
+import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import android.util.Log
 import com.example.ai.PreFlightDecisionService
 import com.example.ai.PreFlightEvaluation
 import com.example.data.local.AppLanguage
 import com.example.data.local.ChannelEntity
 import com.example.data.local.UploadBatchWithTasks
+import com.example.data.local.UploadTaskStatus
+import com.example.data.repository.PickedThumbnailMeta
 import com.example.data.repository.PickedVideoMeta
 import com.example.data.repository.StudioRepository
 import com.example.ui.model.StudioText
@@ -23,6 +27,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -38,9 +44,10 @@ sealed interface PreFlightUiState {
 data class StudioUiState(
     val language: AppLanguage = AppLanguage.HINDI,
     val channels: List<ChannelEntity> = emptyList(),
-    val batches: List<UploadBatchWithTasks> = emptyList(),
     val selectedVideo: PickedVideoMeta? = null,
     val videoPreviewBitmap: Bitmap? = null,
+    val selectedThumbnail: PickedThumbnailMeta? = null,
+    val thumbnailPreviewBitmap: Bitmap? = null,
     val title: String = "",
     val description: String = "",
     val tagsCsv: String = "",
@@ -59,6 +66,8 @@ data class StudioUiState(
 private data class FormDraftState(
     val selectedVideo: PickedVideoMeta? = null,
     val videoPreviewBitmap: Bitmap? = null,
+    val selectedThumbnail: PickedThumbnailMeta? = null,
+    val thumbnailPreviewBitmap: Bitmap? = null,
     val title: String = "",
     val description: String = "",
     val tagsCsv: String = "",
@@ -79,18 +88,60 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     private val preFlightService = PreFlightDecisionService()
     private val draftState = MutableStateFlow(FormDraftState())
 
+    val languageFlow: StateFlow<AppLanguage> = repository.languageFlow
+        .distinctUntilChanged()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = AppLanguage.HINDI
+        )
+
+    val linkedChannelCountFlow: StateFlow<Int> = repository.channelsFlow
+        .map { it.size }
+        .distinctUntilChanged()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = 0
+        )
+
+    val batchesFlow: StateFlow<List<UploadBatchWithTasks>> = repository.batchesFlow
+        .distinctUntilChanged()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyList()
+        )
+
+    val activeUploadCountFlow: StateFlow<Int> = batchesFlow
+        .map { batches ->
+            batches.sumOf { batch ->
+                batch.tasks.count {
+                    it.status == UploadTaskStatus.QUEUED.name ||
+                        it.status == UploadTaskStatus.INITIALIZING.name ||
+                        it.status == UploadTaskStatus.UPLOADING.name
+                }
+            }
+        }
+        .distinctUntilChanged()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = 0
+        )
+
     val uiState: StateFlow<StudioUiState> = combine(
-        repository.languageFlow,
-        repository.channelsFlow,
-        repository.batchesFlow,
+        languageFlow,
+        repository.channelsFlow.distinctUntilChanged(),
         draftState
-    ) { lang, channels, batches, draft ->
+    ) { lang, channels, draft ->
         StudioUiState(
             language = lang,
             channels = channels,
-            batches = batches,
             selectedVideo = draft.selectedVideo,
             videoPreviewBitmap = draft.videoPreviewBitmap,
+            selectedThumbnail = draft.selectedThumbnail,
+            thumbnailPreviewBitmap = draft.thumbnailPreviewBitmap,
             title = draft.title,
             description = draft.description,
             tagsCsv = draft.tagsCsv,
@@ -113,7 +164,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
 
     fun toggleLanguage() {
         viewModelScope.launch {
-            val next = if (uiState.value.language == AppLanguage.HINDI) {
+            val next = if (languageFlow.value == AppLanguage.HINDI) {
                 AppLanguage.ENGLISH
             } else {
                 AppLanguage.HINDI
@@ -126,7 +177,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch {
             val result = repository.inspectVideoUri(uri)
             result.onSuccess { meta ->
-                val thumb = extractThumbnail(uri)
+                val thumb = extractScaledVideoPreview(uri)
                 val autoTitle = meta.displayName
                     .substringBeforeLast('.')
                     .replace('_', ' ')
@@ -145,15 +196,90 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    private suspend fun extractThumbnail(uri: Uri): Bitmap? = withContext(Dispatchers.IO) {
+    fun onThumbnailPicked(uri: Uri) {
+        viewModelScope.launch {
+            val result = repository.inspectThumbnailUri(uri)
+            result.onSuccess { meta ->
+                val preview = extractScaledImagePreview(uri)
+                draftState.update {
+                    it.copy(
+                        selectedThumbnail = meta,
+                        thumbnailPreviewBitmap = preview
+                    )
+                }
+            }.onFailure { err ->
+                showMessage(err.message ?: "Failed to load selected thumbnail.")
+            }
+        }
+    }
+
+    fun clearThumbnail() {
+        draftState.update {
+            it.copy(
+                selectedThumbnail = null,
+                thumbnailPreviewBitmap = null
+            )
+        }
+    }
+
+    private suspend fun extractScaledVideoPreview(uri: Uri): Bitmap? = withContext(Dispatchers.IO) {
         runCatching {
             val retriever = MediaMetadataRetriever()
-            retriever.setDataSource(getApplication(), uri)
-            val bmp = retriever.getFrameAtTime(1_000_000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
-                ?: retriever.frameAtTime
-            retriever.release()
-            bmp
+            try {
+                retriever.setDataSource(getApplication(), uri)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+                    retriever.getScaledFrameAtTime(
+                        1_000_000L,
+                        MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
+                        480,
+                        320
+                    ) ?: retriever.getScaledFrameAtTime(
+                        0L,
+                        MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
+                        480,
+                        320
+                    )
+                } else {
+                    val raw = retriever.getFrameAtTime(1_000_000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                        ?: retriever.frameAtTime
+                    raw?.let { downscaleBitmap(it, 480, 320) }
+                }
+            } finally {
+                runCatching { retriever.release() }
+            }
         }.getOrNull()
+    }
+
+    private suspend fun extractScaledImagePreview(uri: Uri): Bitmap? = withContext(Dispatchers.IO) {
+        runCatching {
+            val cr = getApplication<Application>().contentResolver
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            cr.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+            var sample = 1
+            while (bounds.outWidth / sample > 640 || bounds.outHeight / sample > 360) {
+                sample *= 2
+            }
+            val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sample }
+            val decoded = cr.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, decodeOpts) }
+            decoded?.let { downscaleBitmap(it, 480, 270) }
+        }.getOrNull()
+    }
+
+    private fun downscaleBitmap(bitmap: Bitmap, maxW: Int, maxH: Int): Bitmap {
+        val scale = minOf(
+            maxW.toFloat() / bitmap.width.coerceAtLeast(1),
+            maxH.toFloat() / bitmap.height.coerceAtLeast(1),
+            1f
+        )
+        if (scale >= 0.99f) return bitmap
+        val scaled = Bitmap.createScaledBitmap(
+            bitmap,
+            (bitmap.width * scale).toInt().coerceAtLeast(1),
+            (bitmap.height * scale).toInt().coerceAtLeast(1),
+            true
+        )
+        if (scaled !== bitmap) bitmap.recycle()
+        return scaled
     }
 
     fun updateTitle(value: String) {
@@ -196,95 +322,6 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         draftState.update { it.copy(madeForKids = value) }
     }
 
-    fun toggleChannelEnabled(slotIndex: Int, enabled: Boolean) {
-        viewModelScope.launch {
-            repository.setChannelEnabled(slotIndex, enabled)
-        }
-    }
-
-    fun openConnectSlot(slotIndex: Int) {
-        draftState.update {
-            it.copy(
-                connectingSlot = slotIndex,
-                connectError = null,
-                isVerifyingConnection = false
-            )
-        }
-    }
-
-    fun closeConnectSlot() {
-        draftState.update {
-            it.copy(
-                connectingSlot = null,
-                connectError = null,
-                isVerifyingConnection = false
-            )
-        }
-    }
-
-    fun setConnectError(message: String) {
-        draftState.update {
-            it.copy(
-                isVerifyingConnection = false,
-                connectError = message
-            )
-        }
-    }
-
-    fun setVerifyingConnection(verifying: Boolean) {
-        draftState.update {
-            it.copy(isVerifyingConnection = verifying, connectError = if (verifying) null else it.connectError)
-        }
-    }
-
-    fun linkChannelWithToken(
-        slotIndex: Int,
-        accountEmail: String,
-        accessToken: String,
-        connectionMethod: String
-    ) {
-        val text = StudioText(uiState.value.language)
-        if (accessToken.isBlank()) {
-            setConnectError("Access token cannot be empty.")
-            return
-        }
-        viewModelScope.launch {
-            draftState.update { it.copy(isVerifyingConnection = true, connectError = null) }
-            val result = repository.linkChannelWithToken(
-                slotIndex = slotIndex,
-                accountEmail = accountEmail,
-                accessToken = accessToken,
-                connectionMethod = connectionMethod
-            )
-            result.fold(
-                onSuccess = { linked ->
-                    draftState.update {
-                        it.copy(
-                            isVerifyingConnection = false,
-                            connectingSlot = null,
-                            connectError = null,
-                            snackbarMessage = text.msgChannelLinked(linked.title)
-                        )
-                    }
-                },
-                onFailure = { err ->
-                    draftState.update {
-                        it.copy(
-                            isVerifyingConnection = false,
-                            connectError = err.message ?: "Unable to verify YouTube channel."
-                        )
-                    }
-                }
-            )
-        }
-    }
-
-    fun removeChannel(slotIndex: Int) {
-        viewModelScope.launch {
-            repository.removeChannel(slotIndex)
-        }
-    }
-
     fun startBroadcastUpload(onNavigateToQueue: () -> Unit) {
         val state = uiState.value
         val text = StudioText(state.language)
@@ -321,6 +358,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             draftState.update { it.copy(isStagingUpload = true) }
             val res = repository.startMultiChannelUpload(
                 videoMeta = video,
+                thumbnailMeta = state.selectedThumbnail,
                 title = state.title,
                 description = state.description,
                 tagsCsv = state.tagsCsv,
@@ -337,6 +375,8 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                             isStagingUpload = false,
                             selectedVideo = null,
                             videoPreviewBitmap = null,
+                            selectedThumbnail = null,
+                            thumbnailPreviewBitmap = null,
                             title = "",
                             description = "",
                             tagsCsv = "",

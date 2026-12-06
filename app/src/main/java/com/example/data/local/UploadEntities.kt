@@ -31,6 +31,7 @@ data class UploadBatchEntity(
     val categoryId: String,
     val madeForKids: Boolean,
     val publishAtEpochMs: Long? = null,
+    val thumbnailLocalPath: String? = null,
     val createdAt: Long = System.currentTimeMillis()
 )
 

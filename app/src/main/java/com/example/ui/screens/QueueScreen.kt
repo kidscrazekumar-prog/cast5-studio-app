@@ -26,6 +26,7 @@ import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.RocketLaunch
+import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -40,6 +41,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -56,11 +59,10 @@ import com.example.ui.model.StudioText
 import com.example.ui.theme.MonoMetricStyle
 import com.example.ui.util.formatFileSize
 import com.example.ui.util.formatTimestamp
-import com.example.ui.viewmodel.StudioUiState
 
 @Composable
 fun QueueScreen(
-    state: StudioUiState,
+    batches: List<UploadBatchWithTasks>,
     text: StudioText,
     onRetryTask: (String) -> Unit,
     onDeleteBatch: (String) -> Unit,
@@ -88,7 +90,7 @@ fun QueueScreen(
                         text = text.queueTitle,
                         style = MaterialTheme.typography.headlineSmall
                     )
-                    if (state.batches.isNotEmpty()) {
+                    if (batches.isNotEmpty()) {
                         TextButton(
                             onClick = onClearCompleted,
                             modifier = Modifier.testTag("clear_completed_button")
@@ -99,7 +101,7 @@ fun QueueScreen(
                 }
             }
 
-            if (state.batches.isEmpty()) {
+            if (batches.isEmpty()) {
                 item {
                     Card(
                         shape = MaterialTheme.shapes.large,
@@ -140,7 +142,7 @@ fun QueueScreen(
                     }
                 }
             } else {
-                items(state.batches, key = { it.batch.batchId }) { batchWithTasks ->
+                items(batches, key = { it.batch.batchId }) { batchWithTasks ->
                     BatchCard(
                         item = batchWithTasks,
                         text = text,
@@ -161,8 +163,10 @@ private fun BatchCard(
     onDeleteBatch: () -> Unit
 ) {
     val batch = item.batch
-    val sortedTasks = item.tasks.sortedBy { it.slotIndex }
-    val doneCount = sortedTasks.count { it.status == UploadTaskStatus.COMPLETED.name }
+    val sortedTasks = remember(item.tasks) { item.tasks.sortedBy { it.slotIndex } }
+    val doneCount = remember(sortedTasks) {
+        sortedTasks.count { it.status == UploadTaskStatus.COMPLETED.name }
+    }
 
     Card(
         shape = MaterialTheme.shapes.large,
@@ -218,6 +222,31 @@ private fun BatchCard(
                             }
                         }
                     }
+                    if (!batch.thumbnailLocalPath.isNullOrBlank()) {
+                        Spacer(Modifier.height(6.dp))
+                        Surface(
+                            shape = MaterialTheme.shapes.small,
+                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Image,
+                                    contentDescription = text.thumbnailBadgeLabel,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Text(
+                                    text = text.thumbnailBadgeLabel,
+                                    style = MonoMetricStyle,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+                    }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Surface(
@@ -245,11 +274,13 @@ private fun BatchCard(
             HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
 
             sortedTasks.forEach { task ->
-                ChannelTaskRow(
-                    task = task,
-                    text = text,
-                    onRetry = { onRetryTask(task.taskId) }
-                )
+                key(task.taskId) {
+                    ChannelTaskRow(
+                        task = task,
+                        text = text,
+                        onRetry = { onRetryTask(task.taskId) }
+                    )
+                }
             }
         }
     }
@@ -389,7 +420,9 @@ private fun ChannelTaskRow(
                 )
             }
 
-            if (statusEnum == UploadTaskStatus.FAILED && !task.errorMessage.isNullOrBlank()) {
+            if ((statusEnum == UploadTaskStatus.FAILED || statusEnum == UploadTaskStatus.COMPLETED) &&
+                !task.errorMessage.isNullOrBlank()
+            ) {
                 Row(
                     verticalAlignment = Alignment.Top,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -397,13 +430,15 @@ private fun ChannelTaskRow(
                     Icon(
                         imageVector = Icons.Filled.ErrorOutline,
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
+                        tint = if (statusEnum == UploadTaskStatus.FAILED) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.secondary,
                         modifier = Modifier.size(16.dp)
                     )
                     Text(
                         text = task.errorMessage,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (statusEnum == UploadTaskStatus.FAILED) MaterialTheme.colorScheme.onPrimaryContainer
+                        else MaterialTheme.colorScheme.secondary
                     )
                 }
             }

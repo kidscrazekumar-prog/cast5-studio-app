@@ -1,6 +1,5 @@
 package com.example.ui.screens
 
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -43,7 +42,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
@@ -102,8 +100,8 @@ fun ChannelsScreen(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
-                            Image(
-                                painter = painterResource(id = R.drawable.img_empty_channels),
+                            AsyncImage(
+                                model = R.drawable.img_empty_channels,
                                 contentDescription = text.emptyChannelsTip,
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier
@@ -121,7 +119,7 @@ fun ChannelsScreen(
                 }
             }
 
-            items(5) { idx ->
+            items(count = 5, key = { it }) { idx ->
                 val slot = idx + 1
                 val channel = channelMap[slot]
                 ChannelSlotCard(
