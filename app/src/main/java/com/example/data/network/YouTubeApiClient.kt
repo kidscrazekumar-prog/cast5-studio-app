@@ -1,0 +1,209 @@
+package com.example.data.network
+
+import com.squareup.moshi.Moshi
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.withContext
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import java.io.File
+import java.io.FileInputStream
+import java.util.concurrent.TimeUnit
+import kotlin.coroutines.coroutineContext
+
+class YouTubeApiClient(
+    private val moshi: Moshi = Moshi.Builder().build()
+) {
+    private val client: OkHttpClient = OkHttpClient.Builder()
+        .connectTimeout(30, TimeUnit.SECONDS)
+        .readTimeout(120, TimeUnit.SECONDS)
+        .writeTimeout(120, TimeUnit.SECONDS)
+        .build()
+
+    private val channelsAdapter = moshi.adapter(YouTubeChannelsResponse::class.java)
+    private val insertRequestAdapter = moshi.adapter(VideoInsertRequest::class.java)
+    private val uploadResponseAdapter = moshi.adapter(YouTubeVideoUploadResponse::class.java)
+    private val errorAdapter = moshi.adapter(GoogleApiErrorEnvelope::class.java)
+
+    suspend fun fetchMyChannel(accessToken: String): Result<YouTubeChannelProfile> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val request = Request.Builder()
+                    .url("https://www.googleapis.com/youtube/v3/channels?part=snippet,statistics&mine=true")
+                    .header("Authorization", "Bearer $accessToken")
+                    .get()
+                    .build()
+
+                client.newCall(request).execute().use { response ->
+                    val bodyStr = response.body?.string().orEmpty()
+                    if (!response.isSuccessful) {
+                        throw YouTubeApiException(
+                            response.code,
+                            parseGoogleError(response.code, bodyStr)
+                        )
+                    }
+                    val parsed = channelsAdapter.fromJson(bodyStr)
+                        ?: throw YouTubeApiException(500, "Empty response from YouTube API")
+                    val first = parsed.items?.firstOrNull()
+                        ?: throw YouTubeApiException(
+                            404,
+                            "No YouTube channel found on this Google account."
+                        )
+                    val snippet = first.snippet
+                    val thumb = snippet?.thumbnails?.medium?.url
+                        ?: snippet?.thumbnails?.high?.url
+                        ?: snippet?.thumbnails?.default?.url
+                        ?: ""
+                    YouTubeChannelProfile(
+                        channelId = first.id,
+                        title = snippet?.title ?: "YouTube Channel",
+                        handle = snippet?.customUrl ?: "@${first.id.take(8)}",
+                        description = snippet?.description.orEmpty(),
+                        thumbnailUrl = thumb,
+                        subscriberCount = first.statistics?.subscriberCount ?: "0",
+                        videoCount = first.statistics?.videoCount ?: "0"
+                    )
+                }
+            }
+        }
+
+    suspend fun uploadVideoResumable(
+        accessToken: String,
+        videoFile: File,
+        mimeType: String,
+        title: String,
+        description: String,
+        tags: List<String>,
+        categoryId: String,
+        privacyStatus: String,
+        madeForKids: Boolean,
+        publishAt: String? = null,
+        onProgress: suspend (uploadedBytes: Long, totalBytes: Long, percent: Int) -> Unit
+    ): Result<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            if (!videoFile.exists() || videoFile.length() <= 0L) {
+                throw YouTubeApiException(400, "Selected video file is missing or empty.")
+            }
+            val totalSize = videoFile.length()
+            val cleanMime = mimeType.ifBlank { "video/mp4" }
+            val cleanPublishAt = publishAt?.takeIf { it.isNotBlank() }
+            val effectivePrivacy = if (cleanPublishAt != null) "private" else privacyStatus
+
+            val payload = VideoInsertRequest(
+                snippet = VideoSnippetPayload(
+                    title = title.take(100),
+                    description = description.take(5000),
+                    tags = tags.takeIf { it.isNotEmpty() },
+                    categoryId = categoryId
+                ),
+                status = VideoStatusPayload(
+                    privacyStatus = effectivePrivacy,
+                    selfDeclaredMadeForKids = madeForKids,
+                    publishAt = cleanPublishAt
+                )
+            )
+            val jsonBody = insertRequestAdapter.toJson(payload)
+            val initRequest = Request.Builder()
+                .url("https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status")
+                .header("Authorization", "Bearer $accessToken")
+                .header("X-Upload-Content-Length", totalSize.toString())
+                .header("X-Upload-Content-Type", cleanMime)
+                .post(jsonBody.toRequestBody("application/json; charset=UTF-8".toMediaType()))
+                .build()
+
+            val sessionUri = client.newCall(initRequest).execute().use { response ->
+                val bodyStr = response.body?.string().orEmpty()
+                if (!response.isSuccessful) {
+                    throw YouTubeApiException(
+                        response.code,
+                        parseGoogleError(response.code, bodyStr)
+                    )
+                }
+                response.header("Location")
+                    ?: throw YouTubeApiException(500, "YouTube did not return an upload session URL.")
+            }
+
+            // Stream in 1 MB chunks (multiple of 256 KB per YouTube Resumable Upload specification)
+            val chunkSize = 1024 * 1024
+            val buffer = ByteArray(chunkSize)
+            var offset = 0L
+
+            FileInputStream(videoFile).use { input ->
+                while (offset < totalSize) {
+                    if (!coroutineContext.isActive) {
+                        throw YouTubeApiException(499, "Upload cancelled")
+                    }
+                    val bytesToRead = minOf(chunkSize.toLong(), totalSize - offset).toInt()
+                    var readTotal = 0
+                    while (readTotal < bytesToRead) {
+                        val read = input.read(buffer, readTotal, bytesToRead - readTotal)
+                        if (read == -1) break
+                        readTotal += read
+                    }
+                    if (readTotal <= 0) break
+
+                    val endInclusive = offset + readTotal - 1
+                    val chunkRequest = Request.Builder()
+                        .url(sessionUri)
+                        .header("Content-Range", "bytes $offset-$endInclusive/$totalSize")
+                        .put(buffer.toRequestBody(cleanMime.toMediaType(), 0, readTotal))
+                        .build()
+
+                    val completedVideoId = client.newCall(chunkRequest).execute().use { chunkResp ->
+                        val code = chunkResp.code
+                        val respBody = chunkResp.body?.string().orEmpty()
+                        when {
+                            code == 308 -> {
+                                val rangeHeader = chunkResp.header("Range")
+                                val nextOffset = parseNextOffset(rangeHeader, offset + readTotal)
+                                offset = nextOffset
+                                val percent = ((offset * 100L) / totalSize).toInt().coerceIn(0, 99)
+                                onProgress(offset, totalSize, percent)
+                                null
+                            }
+                            code in 200..299 -> {
+                                onProgress(totalSize, totalSize, 100)
+                                val parsed = uploadResponseAdapter.fromJson(respBody)
+                                parsed?.id ?: "uploaded"
+                            }
+                            else -> {
+                                throw YouTubeApiException(
+                                    code,
+                                    parseGoogleError(code, respBody)
+                                )
+                            }
+                        }
+                    }
+
+                    if (completedVideoId != null) {
+                        return@runCatching completedVideoId
+                    }
+                }
+            }
+
+            throw YouTubeApiException(500, "Upload stream ended before YouTube confirmed completion.")
+        }
+    }
+
+    private fun parseNextOffset(rangeHeader: String?, fallbackOffset: Long): Long {
+        if (rangeHeader.isNullOrBlank()) return fallbackOffset
+        // Format: "bytes=0-1048575"
+        val dashIdx = rangeHeader.indexOf('-')
+        if (dashIdx == -1) return fallbackOffset
+        val endByte = rangeHeader.substring(dashIdx + 1).trim().toLongOrNull() ?: return fallbackOffset
+        return endByte + 1L
+    }
+
+    private fun parseGoogleError(httpCode: Int, body: String): String {
+        val parsedMsg = runCatching {
+            errorAdapter.fromJson(body)?.error?.message
+        }.getOrNull()
+        return when {
+            httpCode == 401 -> "Token expired or unauthorized (401). Please re-authorize this channel."
+            !parsedMsg.isNullOrBlank() -> "YouTube API ($httpCode): $parsedMsg"
+            else -> "YouTube API error ($httpCode)"
+        }
+    }
+}

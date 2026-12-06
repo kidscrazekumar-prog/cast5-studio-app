@@ -1,0 +1,6 @@
+{
+  "name": "Cast5 Studio",
+  "description": "Upload one video in one place and broadcast it simultaneously to up to 5 YouTube channels.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

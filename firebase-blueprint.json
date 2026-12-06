@@ -1,0 +1,132 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated Cast5 Studio creator profile scoped strictly to its Firebase Auth UID.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID owning this profile."
+        },
+        "email": {
+          "type": "string",
+          "description": "Google account email associated with this user."
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Creator display name."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written with FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written with FieldValue.serverTimestamp()."
+        }
+      },
+      "required": ["userId", "email", "displayName", "createdAt", "updatedAt"]
+    },
+    "SupportTicket": {
+      "title": "SupportTicket",
+      "description": "Contact Support message submitted by the authenticated user.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the ticket author."
+        },
+        "category": {
+          "type": "string",
+          "enum": ["general", "channel_connect", "upload_issue", "schedule", "account"],
+          "description": "Support topic category."
+        },
+        "subject": {
+          "type": "string",
+          "description": "Short summary of the support request (3 to 120 characters)."
+        },
+        "message": {
+          "type": "string",
+          "description": "Detailed support message (10 to 2000 characters)."
+        },
+        "contactEmail": {
+          "type": "string",
+          "description": "Reply-to email address."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["open"],
+          "description": "Initial ticket status."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written with FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written with FieldValue.serverTimestamp()."
+        }
+      },
+      "required": ["userId", "category", "subject", "message", "contactEmail", "status", "createdAt", "updatedAt"]
+    },
+    "AiContentReport": {
+      "title": "AiContentReport",
+      "description": "User flag/report for inappropriate or inaccurate AI-generated outputs.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the reporting user."
+        },
+        "source": {
+          "type": "string",
+          "enum": ["ai_coach", "preflight_scorer"],
+          "description": "AI surface where the flagged output appeared."
+        },
+        "reason": {
+          "type": "string",
+          "enum": ["inaccurate", "inappropriate", "harmful", "other"],
+          "description": "Reason category for flagging the content."
+        },
+        "contentExcerpt": {
+          "type": "string",
+          "description": "Excerpt of the flagged AI response (1 to 1000 characters)."
+        },
+        "details": {
+          "type": "string",
+          "description": "Optional additional explanation from the user (0 to 1000 characters)."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["submitted"],
+          "description": "Report submission status."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written with FieldValue.serverTimestamp()."
+        }
+      },
+      "required": ["userId", "source", "reason", "contentExcerpt", "details", "status", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "User profile document strictly owned by {userId}."
+    },
+    "/users/{userId}/support_tickets/{ticketId}": {
+      "schema": { "$ref": "#/entities/SupportTicket" },
+      "description": "User-submitted Contact Support messages strictly scoped under {userId}."
+    },
+    "/users/{userId}/ai_reports/{reportId}": {
+      "schema": { "$ref": "#/entities/AiContentReport" },
+      "description": "User-submitted AI output reports strictly scoped under {userId}."
+    }
+  }
+}

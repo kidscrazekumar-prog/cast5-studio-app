@@ -1,0 +1,20 @@
+package com.example.data.model
+
+data class YouTubeChannel(
+    val slotIndex: Int,
+    val channelId: String,
+    val title: String,
+    val handle: String,
+    val description: String = "",
+    val thumbnailUrl: String = "",
+    val subscriberCount: String = "0",
+    val videoCount: String = "0",
+    val accountEmail: String = "",
+    val tokenAcquiredAt: Long = 0L,
+    val lastSyncedAt: Long = 0L,
+    val isEnabledForUpload: Boolean = true,
+    val connectionMethod: String = "GOOGLE_OAUTH"
+) {
+    val isTokenFresh: Boolean
+        get() = tokenAcquiredAt > 0L && (System.currentTimeMillis() - tokenAcquiredAt) < 55 * 60 * 1000L
+}

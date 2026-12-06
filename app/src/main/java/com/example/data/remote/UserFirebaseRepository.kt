@@ -1,0 +1,285 @@
+package com.example.data.remote
+
+import android.app.Activity
+import android.content.Context
+import android.util.Log
+import androidx.credentials.ClearCredentialStateRequest
+import androidx.credentials.CredentialManager
+import androidx.credentials.CustomCredential
+import androidx.credentials.GetCredentialRequest
+import androidx.credentials.exceptions.GetCredentialCancellationException
+import com.example.R
+import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
+import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
+import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential.Companion.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
+import com.google.firebase.Firebase
+import com.google.firebase.auth.GoogleAuthProvider
+import com.google.firebase.auth.auth
+import com.google.firebase.firestore.DocumentSnapshot
+import com.google.firebase.firestore.FieldValue
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.firestore.Query
+import com.google.firebase.firestore.snapshots
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withContext
+
+class UserFirebaseRepository(
+    private val context: Context,
+    private val db: FirebaseFirestore = FirebaseFirestore.getInstance(
+        context.applicationContext.getString(R.string.firestore_database_id)
+    )
+) {
+    private val auth = Firebase.auth
+
+    private fun requireUserId(): String {
+        return auth.currentUser?.uid?.takeIf { it.isNotBlank() }
+            ?: throw IllegalStateException("User must be signed in with Google before accessing Firebase.")
+    }
+
+    suspend fun ensureUserProfile(): Result<Unit> {
+        val uidSnapshot = auth.currentUser?.uid
+        var path = "users/${uidSnapshot ?: "unauthenticated"}"
+        return try {
+            val user = auth.currentUser
+                ?: throw IllegalStateException("User must be signed in.")
+            val uid = user.uid
+            val docRef = db.collection("users").document(uid)
+            path = docRef.path
+            val existingSnap = docRef.get().await()
+            val email = user.email.orEmpty().take(200)
+            val displayName = (user.displayName?.takeIf { it.isNotBlank() }
+                ?: email.substringBefore('@').ifBlank { "Creator" }).take(120)
+
+            if (!existingSnap.exists()) {
+                val payload = mapOf(
+                    "userId" to uid,
+                    "email" to email,
+                    "displayName" to displayName,
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+                docRef.set(payload).await()
+            } else {
+                docRef.update(
+                    mapOf(
+                        "email" to email,
+                        "displayName" to displayName,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    fun observeSupportTickets(userId: String): Flow<List<SupportTicket>> = flow {
+        val uid = requireUserId()
+        require(uid == userId) { "Authenticated user mismatch." }
+        val path = "users/$uid/support_tickets"
+        emitAll(
+            db.collection("users").document(uid).collection("support_tickets")
+                .orderBy("createdAt", Query.Direction.DESCENDING)
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(
+                        SupportTicket::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    )
+                }
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    val toLog = firestoreError ?: (error as? Exception)
+                    if (toLog != null && auth.currentUser?.uid == uid) {
+                        handleFirestoreError(toLog, OperationType.LIST, path)
+                    }
+                    throw error
+                }
+        )
+    }
+
+    suspend fun submitSupportTicket(
+        category: String,
+        subject: String,
+        message: String,
+        contactEmail: String
+    ): Result<Unit> {
+        var path = "users/${auth.currentUser?.uid ?: "unauthenticated"}/support_tickets"
+        return try {
+            val uid = requireUserId()
+            val cleanCategory = category.takeIf {
+                it in setOf("general", "channel_connect", "upload_issue", "schedule", "account")
+            } ?: "general"
+            val cleanSubject = subject.trim().take(120)
+            val cleanMessage = message.trim().take(2000)
+            val cleanEmail = contactEmail.trim()
+                .ifBlank { auth.currentUser?.email.orEmpty() }
+                .take(200)
+
+            require(cleanSubject.length >= 3) { "Subject must be at least 3 characters." }
+            require(cleanMessage.length >= 10) { "Message must be at least 10 characters." }
+            require(cleanEmail.length >= 3) { "Contact email is required." }
+
+            val docRef = db.collection("users").document(uid)
+                .collection("support_tickets")
+                .document()
+            path = docRef.path
+
+            val payload = mapOf(
+                "userId" to uid,
+                "category" to cleanCategory,
+                "subject" to cleanSubject,
+                "message" to cleanMessage,
+                "contactEmail" to cleanEmail,
+                "status" to "open",
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            docRef.set(payload).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun submitAiReport(
+        source: String,
+        reason: String,
+        contentExcerpt: String,
+        details: String
+    ): Result<Unit> {
+        var path = "users/${auth.currentUser?.uid ?: "unauthenticated"}/ai_reports"
+        return try {
+            val uid = requireUserId()
+            val cleanSource = source.takeIf { it in setOf("ai_coach", "preflight_scorer") } ?: "ai_coach"
+            val cleanReason = reason.takeIf {
+                it in setOf("inaccurate", "inappropriate", "harmful", "other")
+            } ?: "inappropriate"
+            val cleanExcerpt = contentExcerpt.trim().ifBlank { "AI response" }.take(1000)
+            val cleanDetails = details.trim().take(1000)
+
+            val docRef = db.collection("users").document(uid)
+                .collection("ai_reports")
+                .document()
+            path = docRef.path
+
+            val payload = mapOf(
+                "userId" to uid,
+                "source" to cleanSource,
+                "reason" to cleanReason,
+                "contentExcerpt" to cleanExcerpt,
+                "details" to cleanDetails,
+                "status" to "submitted",
+                "createdAt" to FieldValue.serverTimestamp()
+            )
+            docRef.set(payload).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, path)
+            Result.failure(e)
+        }
+    }
+
+    fun needsRecentReauthentication(): Boolean {
+        val lastSignIn = auth.currentUser?.metadata?.lastSignInTimestamp ?: return false
+        return (System.currentTimeMillis() - lastSignIn) > 4 * 60_000L
+    }
+
+    suspend fun reauthenticateWithGoogle(
+        activity: Activity,
+        credentialManager: CredentialManager
+    ): Result<Unit> {
+        return try {
+            val user = auth.currentUser
+                ?: return Result.failure(IllegalStateException("User is not signed in."))
+            val clientId = context.getString(R.string.default_web_client_id)
+            val signInOption = GetSignInWithGoogleOption.Builder(serverClientId = clientId).build()
+            val request = GetCredentialRequest.Builder().addCredentialOption(signInOption).build()
+            val cred = credentialManager.getCredential(activity, request).credential
+            if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
+                val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
+                user.reauthenticate(GoogleAuthProvider.getCredential(token, null)).await()
+                Result.success(Unit)
+            } else {
+                Result.failure(IllegalStateException("Unexpected Google credential type."))
+            }
+        } catch (e: GetCredentialCancellationException) {
+            Log.w("Auth", "Re-authentication cancelled: ${e.message}", e)
+            Result.failure(e)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e("Auth", "Re-authentication failed", e)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteAccountAndFirebaseData(
+        credentialManager: CredentialManager,
+        clearLocalData: suspend () -> Unit
+    ): Result<Unit> {
+        var currentPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}"
+        return try {
+            val user = auth.currentUser
+                ?: throw IllegalStateException("No signed-in account to delete.")
+            val uid = user.uid
+
+            withContext(NonCancellable) {
+                // 1. Delete user's subcollections in Firestore strictly under users/{uid}
+                val userDoc = db.collection("users").document(uid)
+                val subcollections = listOf("support_tickets", "ai_reports")
+                for (sub in subcollections) {
+                    currentPath = "users/$uid/$sub"
+                    val docs = userDoc.collection(sub).get().await()
+                    if (!docs.isEmpty) {
+                        val batch = db.batch()
+                        docs.documents.forEach { doc -> batch.delete(doc.reference) }
+                        batch.commit().await()
+                    }
+                }
+
+                // 2. Delete user's root profile document if present
+                currentPath = userDoc.path
+                userDoc.delete().await()
+
+                // 3. Delete Firebase Auth user account permanently
+                user.delete().await()
+
+                // 4. Clear local device Room/WorkManager/Preferences and Credential state
+                runCatching { clearLocalData() }
+                runCatching { credentialManager.clearCredentialState(ClearCredentialStateRequest()) }
+            }
+
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (e is FirebaseFirestoreException) {
+                handleFirestoreError(e, OperationType.DELETE, currentPath)
+            } else {
+                Log.e("UserFirebaseRepo", "Delete account failed", e)
+            }
+            Result.failure(e)
+        }
+    }
+}

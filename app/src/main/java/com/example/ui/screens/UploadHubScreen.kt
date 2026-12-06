@@ -1,0 +1,1307 @@
+package com.example.ui.screens
+
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Cancel
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.CloudUpload
+import androidx.compose.material.icons.filled.Movie
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.VideoFile
+import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.outlined.Flag
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.Public
+import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.outlined.VisibilityOff
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MenuAnchorType
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SelectableDates
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TimePicker
+import androidx.compose.material3.rememberDatePickerState
+import androidx.compose.material3.rememberTimePickerState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import coil.compose.AsyncImage
+import com.example.R
+import com.example.ai.PreFlightEvaluation
+import com.example.data.local.ChannelEntity
+import com.example.ui.model.StudioText
+import com.example.ui.model.YOUTUBE_CATEGORIES
+import com.example.ui.theme.MonoMetricStyle
+import com.example.ui.util.formatDuration
+import com.example.ui.util.formatFileSize
+import com.example.ui.util.formatScheduledDateTime
+import com.example.ui.viewmodel.PreFlightUiState
+import com.example.ui.viewmodel.StudioUiState
+import java.util.Calendar
+import java.util.TimeZone
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+fun UploadHubScreen(
+    state: StudioUiState,
+    text: StudioText,
+    onVideoPicked: (android.net.Uri) -> Unit,
+    onTitleChange: (String) -> Unit,
+    onDescriptionChange: (String) -> Unit,
+    onTagsChange: (String) -> Unit,
+    onPrivacyChange: (String) -> Unit,
+    onScheduledAtChange: (Long) -> Unit,
+    onCategoryChange: (String) -> Unit,
+    onMadeForKidsChange: (Boolean) -> Unit,
+    onToggleChannel: (Int, Boolean) -> Unit,
+    onOpenSlotLink: (Int) -> Unit,
+    onNavigateToChannels: () -> Unit,
+    onRunPreFlightCheck: () -> Unit,
+    onApplyAiSuggestions: (PreFlightEvaluation) -> Unit,
+    onReportPreFlight: (String) -> Unit,
+    onStartUpload: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val videoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) onVideoPicked(uri)
+    }
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) {
+        // Proceed with upload regardless of notification grant
+        onStartUpload()
+    }
+
+    val channelMap = remember(state.channels) { state.channels.associateBy { it.slotIndex } }
+    val enabledCount = state.channels.count { it.isEnabledForUpload }
+    var categoryExpanded by remember { mutableStateOf(false) }
+
+    Box(
+        modifier = modifier.fillMaxSize(),
+        contentAlignment = Alignment.TopCenter
+    ) {
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .widthIn(max = 720.dp),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            // Hero Studio Banner
+            item {
+                Card(
+                    shape = MaterialTheme.shapes.large,
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(156.dp)
+                    ) {
+                        Image(
+                            painter = painterResource(id = R.drawable.img_studio_hero),
+                            contentDescription = "Broadcast studio banner",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(
+                                    Brush.horizontalGradient(
+                                        colors = listOf(
+                                            Color(0xE60B0B10),
+                                            Color(0x990B0B10),
+                                            Color(0x4D0B0B10)
+                                        )
+                                    )
+                                )
+                        )
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(18.dp),
+                            verticalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Surface(
+                                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.22f),
+                                shape = MaterialTheme.shapes.small,
+                                border = androidx.compose.foundation.BorderStroke(
+                                    1.dp,
+                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)
+                                )
+                            ) {
+                                Text(
+                                    text = text.heroBadge,
+                                    style = MonoMetricStyle,
+                                    color = Color(0xFFFFD9DF),
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                )
+                            }
+                            Text(
+                                text = text.heroTitle,
+                                style = MaterialTheme.typography.titleLarge,
+                                color = Color.White
+                            )
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                (1..5).forEach { slot ->
+                                    val ch = channelMap[slot]
+                                    val dotColor = when {
+                                        ch == null -> Color.White.copy(alpha = 0.25f)
+                                        ch.isEnabledForUpload -> MaterialTheme.colorScheme.tertiary
+                                        else -> MaterialTheme.colorScheme.secondary
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .size(10.dp)
+                                            .clip(CircleShape)
+                                            .background(dotColor)
+                                    )
+                                }
+                                Spacer(Modifier.width(4.dp))
+                                Text(
+                                    text = text.channelsReadyCount(state.channels.size),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = Color(0xFFE0E0EA)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Video Selector Dropzone
+            item {
+                val video = state.selectedVideo
+                Surface(
+                    shape = MaterialTheme.shapes.large,
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(
+                            width = 1.5.dp,
+                            color = if (video != null) MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)
+                            else MaterialTheme.colorScheme.outline,
+                            shape = MaterialTheme.shapes.large
+                        )
+                        .clip(MaterialTheme.shapes.large)
+                        .clickable {
+                            videoPickerLauncher.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)
+                            )
+                        }
+                        .testTag("pick_video_card")
+                ) {
+                    if (video == null) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 28.dp, horizontal = 20.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Surface(
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+                                modifier = Modifier.size(60.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Filled.VideoFile,
+                                        contentDescription = text.pickVideoTitle,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(30.dp)
+                                    )
+                                }
+                            }
+                            Text(
+                                text = text.pickVideoTitle,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = text.pickVideoSubtitle,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .width(118.dp)
+                                    .height(74.dp)
+                                    .clip(MaterialTheme.shapes.small)
+                                    .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                val bmp = state.videoPreviewBitmap
+                                if (bmp != null) {
+                                    Image(
+                                        bitmap = bmp.asImageBitmap(),
+                                        contentDescription = video.displayName,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.Filled.Movie,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Surface(
+                                    shape = CircleShape,
+                                    color = Color.Black.copy(alpha = 0.65f),
+                                    modifier = Modifier.size(30.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = Icons.Filled.PlayArrow,
+                                            contentDescription = null,
+                                            tint = Color.White,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+                            }
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text(
+                                    text = video.displayName,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "${formatFileSize(video.sizeBytes)} • ${formatDuration(video.durationMs)}",
+                                    style = MonoMetricStyle,
+                                    color = MaterialTheme.colorScheme.secondary
+                                )
+                                Text(
+                                    text = text.changeVideo,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Shared Metadata Form
+            item {
+                Card(
+                    shape = MaterialTheme.shapes.large,
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Text(
+                            text = text.videoDetailsSection,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+
+                        OutlinedTextField(
+                            value = state.title,
+                            onValueChange = onTitleChange,
+                            label = { Text(text.labelTitle) },
+                            supportingText = {
+                                Text("${state.title.length}/100", style = MonoMetricStyle)
+                            },
+                            singleLine = true,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("video_title_input")
+                        )
+
+                        OutlinedTextField(
+                            value = state.description,
+                            onValueChange = onDescriptionChange,
+                            label = { Text(text.labelDescription) },
+                            minLines = 3,
+                            maxLines = 5,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("video_description_input")
+                        )
+
+                        OutlinedTextField(
+                            value = state.tagsCsv,
+                            onValueChange = onTagsChange,
+                            label = { Text(text.labelTags) },
+                            singleLine = true,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("video_tags_input")
+                        )
+
+                        Text(
+                            text = text.labelPrivacy,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            listOf(
+                                Triple("public", text.privacyPublic, Icons.Outlined.Public),
+                                Triple("unlisted", text.privacyUnlisted, Icons.Outlined.VisibilityOff),
+                                Triple("private", text.privacyPrivate, Icons.Outlined.Lock),
+                                Triple("scheduled", text.privacyScheduled, Icons.Outlined.Schedule)
+                            ).forEach { (key, label, icon) ->
+                                FilterChip(
+                                    selected = state.privacyStatus == key,
+                                    onClick = { onPrivacyChange(key) },
+                                    label = { Text(label) },
+                                    leadingIcon = {
+                                        Icon(icon, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                        selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
+                                    ),
+                                    modifier = Modifier.testTag("privacy_chip_$key")
+                                )
+                            }
+                        }
+
+                        AnimatedVisibility(visible = state.privacyStatus == "scheduled") {
+                            SchedulePickerPanel(
+                                scheduledAtEpochMs = state.scheduledAtEpochMs
+                                    ?: (System.currentTimeMillis() + 2 * 60 * 60 * 1000L),
+                                text = text,
+                                onScheduledAtChange = onScheduledAtChange
+                            )
+                        }
+
+                        val selectedCategory = YOUTUBE_CATEGORIES.firstOrNull { it.id == state.categoryId }
+                            ?: YOUTUBE_CATEGORIES.first()
+                        ExposedDropdownMenuBox(
+                            expanded = categoryExpanded,
+                            onExpandedChange = { categoryExpanded = it }
+                        ) {
+                            OutlinedTextField(
+                                value = selectedCategory.label(state.language),
+                                onValueChange = {},
+                                readOnly = true,
+                                label = { Text(text.labelCategory) },
+                                trailingIcon = {
+                                    ExposedDropdownMenuDefaults.TrailingIcon(expanded = categoryExpanded)
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .menuAnchor(MenuAnchorType.PrimaryNotEditable)
+                            )
+                            ExposedDropdownMenu(
+                                expanded = categoryExpanded,
+                                onDismissRequest = { categoryExpanded = false }
+                            ) {
+                                YOUTUBE_CATEGORIES.forEach { cat ->
+                                    DropdownMenuItem(
+                                        text = { Text(cat.label(state.language)) },
+                                        onClick = {
+                                            onCategoryChange(cat.id)
+                                            categoryExpanded = false
+                                        }
+                                    )
+                                }
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = text.labelMadeForKids,
+                                style = MaterialTheme.typography.bodyMedium,
+                                modifier = Modifier.weight(1f).padding(end = 12.dp)
+                            )
+                            Switch(
+                                checked = state.madeForKids,
+                                onCheckedChange = onMadeForKidsChange,
+                                modifier = Modifier.testTag("made_for_kids_switch")
+                            )
+                        }
+                    }
+                }
+            }
+
+            // AI Pre-Flight Score, Yes/No Readiness & Channel Fit Ranking
+            item {
+                AiPreFlightScorerCard(
+                    preFlightState = state.preFlightState,
+                    text = text,
+                    onRunCheck = onRunPreFlightCheck,
+                    onApplySuggestions = onApplyAiSuggestions,
+                    onReportPreFlight = onReportPreFlight
+                )
+            }
+
+            // 5-Channel Auto Target Selector
+            item {
+                Card(
+                    shape = MaterialTheme.shapes.large,
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = text.targetChannelsTitle,
+                                style = MaterialTheme.typography.titleMedium
+                            )
+                            Text(
+                                text = "${enabledCount}/5",
+                                style = MonoMetricStyle,
+                                color = MaterialTheme.colorScheme.tertiary
+                            )
+                        }
+
+                        if (state.channels.isEmpty()) {
+                            Text(
+                                text = text.noChannelsPrompt,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            OutlinedButton(
+                                onClick = onNavigateToChannels,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .testTag("go_to_channels_button")
+                            ) {
+                                Icon(Icons.Filled.Add, contentDescription = null)
+                                Spacer(Modifier.width(8.dp))
+                                Text(text.goToChannels)
+                            }
+                        } else {
+                            (1..5).forEach { slot ->
+                                val channel = channelMap[slot]
+                                TargetChannelRow(
+                                    slotIndex = slot,
+                                    channel = channel,
+                                    text = text,
+                                    onToggle = { enabled -> onToggleChannel(slot, enabled) },
+                                    onLinkSlot = { onOpenSlotLink(slot) }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Broadcast CTA Button
+            item {
+                Button(
+                    onClick = {
+                        if (enabledCount == 0) {
+                            onNavigateToChannels()
+                            return@Button
+                        }
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                            ContextCompat.checkSelfPermission(
+                                context,
+                                Manifest.permission.POST_NOTIFICATIONS
+                            ) != PackageManager.PERMISSION_GRANTED
+                        ) {
+                            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        } else {
+                            onStartUpload()
+                        }
+                    },
+                    enabled = !state.isStagingUpload,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(56.dp)
+                        .testTag("upload_all_button"),
+                    shape = MaterialTheme.shapes.medium,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary
+                    )
+                ) {
+                    if (state.isStagingUpload) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(20.dp),
+                            color = MaterialTheme.colorScheme.onPrimary,
+                            strokeWidth = 2.dp
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Text(text.preparingVideo)
+                    } else {
+                        Icon(Icons.Filled.CloudUpload, contentDescription = null)
+                        Spacer(Modifier.width(10.dp))
+                        Text(
+                            text = text.uploadNowCta(enabledCount),
+                            style = MaterialTheme.typography.titleMedium
+                        )
+                    }
+                }
+                Spacer(Modifier.height(16.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun TargetChannelRow(
+    slotIndex: Int,
+    channel: ChannelEntity?,
+    text: StudioText,
+    onToggle: (Boolean) -> Unit,
+    onLinkSlot: () -> Unit
+) {
+    Surface(
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = if (channel != null) 1f else 0.45f),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Surface(
+                shape = MaterialTheme.shapes.small,
+                color = if (channel != null) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+                else MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)
+            ) {
+                Text(
+                    text = "0$slotIndex",
+                    style = MonoMetricStyle,
+                    color = if (channel != null) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                )
+            }
+
+            if (channel != null) {
+                AsyncImage(
+                    model = channel.thumbnailUrl,
+                    contentDescription = channel.channelTitle,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.surface)
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = channel.channelTitle,
+                        style = MaterialTheme.typography.labelLarge,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = channel.channelHandle,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Switch(
+                    checked = channel.isEnabledForUpload,
+                    onCheckedChange = onToggle,
+                    modifier = Modifier.testTag("toggle_slot_$slotIndex")
+                )
+            } else {
+                Text(
+                    text = text.emptySlotTitle,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f)
+                )
+                OutlinedButton(
+                    onClick = onLinkSlot,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                    modifier = Modifier
+                        .height(36.dp)
+                        .testTag("quick_link_slot_$slotIndex")
+                ) {
+                    Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text(text.connectBtn)
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AiPreFlightScorerCard(
+    preFlightState: PreFlightUiState,
+    text: StudioText,
+    onRunCheck: () -> Unit,
+    onApplySuggestions: (PreFlightEvaluation) -> Unit,
+    onReportPreFlight: (String) -> Unit
+) {
+    val isLoading = preFlightState is PreFlightUiState.Loading
+    Card(
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.AutoAwesome,
+                        contentDescription = text.aiPreflightTitle,
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                    Text(
+                        text = text.aiPreflightTitle,
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                }
+                if (preFlightState is PreFlightUiState.Success) {
+                    val eval = preFlightState.evaluation
+                    TextButton(
+                        onClick = {
+                            val excerpt = buildString {
+                                if (eval.improvedTitle.isNotBlank()) append(eval.improvedTitle)
+                                if (eval.summaryNote.isNotBlank()) {
+                                    if (isNotEmpty()) append(" | ")
+                                    append(eval.summaryNote)
+                                }
+                            }.ifBlank { "Overall Score: ${eval.overallScore}/100" }
+                            onReportPreFlight(excerpt)
+                        },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                        modifier = Modifier
+                            .height(48.dp)
+                            .testTag("report_preflight_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Flag,
+                            contentDescription = text.reportBtnLabel,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            text = text.reportBtnLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+
+            Text(
+                text = text.aiPreflightDesc,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            OutlinedButton(
+                onClick = onRunCheck,
+                enabled = !isLoading,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .testTag("ai_preflight_button")
+            ) {
+                if (isLoading) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        strokeWidth = 2.dp
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(text.aiChecking)
+                } else {
+                    Icon(Icons.Filled.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(text.aiRunCheckBtn)
+                }
+            }
+
+            when (preFlightState) {
+                is PreFlightUiState.Error -> {
+                    Surface(
+                        color = MaterialTheme.colorScheme.errorContainer,
+                        shape = MaterialTheme.shapes.medium,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = preFlightState.message,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            modifier = Modifier.padding(12.dp)
+                        )
+                    }
+                }
+
+                is PreFlightUiState.Success -> {
+                    val eval = preFlightState.evaluation
+                    // 0-100 Score Triad
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        ScoreMetricTile(
+                            label = text.aiOverallScore,
+                            score = eval.overallScore,
+                            modifier = Modifier.weight(1f)
+                        )
+                        ScoreMetricTile(
+                            label = text.aiHookScore,
+                            score = eval.hookScore,
+                            modifier = Modifier.weight(1f)
+                        )
+                        ScoreMetricTile(
+                            label = text.aiSeoScore,
+                            score = eval.seoScore,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+
+                    // Yes/No Decision Checks
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        YesNoDecisionPill(label = text.aiCheckHook, passed = eval.titleHookStrong, text = text)
+                        YesNoDecisionPill(label = text.aiCheckSeo, passed = eval.seoTagsReady, text = text)
+                        YesNoDecisionPill(label = text.aiCheckReady, passed = eval.readyToBroadcast, text = text)
+                    }
+
+                    if (eval.summaryNote.isNotBlank()) {
+                        Text(
+                            text = eval.summaryNote,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+
+                    // Suggested Title, Tags & Privacy
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        shape = MaterialTheme.shapes.medium,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = "${text.aiRecommendedPrivacy}: ${eval.recommendedPrivacy.uppercase()}",
+                                style = MonoMetricStyle,
+                                color = MaterialTheme.colorScheme.secondary
+                            )
+                            if (eval.improvedTitle.isNotBlank()) {
+                                Text(
+                                    text = text.aiSuggestedTitleLabel,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    text = eval.improvedTitle,
+                                    style = MaterialTheme.typography.bodyMedium
+                                )
+                            }
+                            if (eval.suggestedTags.isNotEmpty()) {
+                                Text(
+                                    text = text.aiSuggestedTagsLabel,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    text = eval.suggestedTags.joinToString(", "),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Spacer(Modifier.height(2.dp))
+                            Button(
+                                onClick = { onApplySuggestions(eval) },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .testTag("apply_ai_suggestions_button")
+                            ) {
+                                Text(text.aiApplySuggestionsBtn)
+                            }
+                        }
+                    }
+
+                    // Ranked Channels List (sorted highest fitScore first)
+                    if (eval.rankedChannels.isNotEmpty()) {
+                        Text(
+                            text = text.aiChannelFitTitle,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            eval.rankedChannels.forEach { ranked ->
+                                Surface(
+                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    shape = MaterialTheme.shapes.medium,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        Surface(
+                                            shape = MaterialTheme.shapes.small,
+                                            color = if (ranked.shouldUpload) {
+                                                MaterialTheme.colorScheme.tertiary.copy(alpha = 0.16f)
+                                            } else {
+                                                MaterialTheme.colorScheme.error.copy(alpha = 0.16f)
+                                            }
+                                        ) {
+                                            Text(
+                                                text = "0${ranked.slotIndex}",
+                                                style = MonoMetricStyle,
+                                                color = if (ranked.shouldUpload) {
+                                                    MaterialTheme.colorScheme.tertiary
+                                                } else {
+                                                    MaterialTheme.colorScheme.error
+                                                },
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                            )
+                                        }
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = ranked.channelTitle,
+                                                style = MaterialTheme.typography.labelLarge,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            if (ranked.reason.isNotBlank()) {
+                                                Text(
+                                                    text = ranked.reason,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                        }
+                                        Text(
+                                            text = "${ranked.fitScore}%",
+                                            style = MonoMetricStyle,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                else -> Unit
+            }
+        }
+    }
+}
+
+@Composable
+private fun ScoreMetricTile(
+    label: String,
+    score: Int,
+    modifier: Modifier = Modifier
+) {
+    val accent = when {
+        score >= 75 -> MaterialTheme.colorScheme.tertiary
+        score >= 50 -> MaterialTheme.colorScheme.secondary
+        else -> MaterialTheme.colorScheme.error
+    }
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        shape = MaterialTheme.shapes.medium,
+        modifier = modifier
+    ) {
+        Column(
+            modifier = Modifier.padding(vertical = 10.dp, horizontal = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(
+                text = "$score/100",
+                style = MonoMetricStyle,
+                color = accent
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun YesNoDecisionPill(
+    label: String,
+    passed: Boolean,
+    text: StudioText
+) {
+    Surface(
+        shape = MaterialTheme.shapes.small,
+        color = if (passed) {
+            MaterialTheme.colorScheme.tertiary.copy(alpha = 0.14f)
+        } else {
+            MaterialTheme.colorScheme.error.copy(alpha = 0.14f)
+        }
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            Icon(
+                imageVector = if (passed) Icons.Filled.CheckCircle else Icons.Filled.Cancel,
+                contentDescription = if (passed) text.aiYes else text.aiNo,
+                tint = if (passed) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.error,
+                modifier = Modifier.size(15.dp)
+            )
+            Text(
+                text = "$label: ${if (passed) text.aiYes else text.aiNo}",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SchedulePickerPanel(
+    scheduledAtEpochMs: Long,
+    text: StudioText,
+    onScheduledAtChange: (Long) -> Unit
+) {
+    var showDatePicker by remember { mutableStateOf(false) }
+    var showTimePicker by remember { mutableStateOf(false) }
+
+    Surface(
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Schedule,
+                    contentDescription = text.scheduleDateTimeLabel,
+                    tint = MaterialTheme.colorScheme.secondary,
+                    modifier = Modifier.size(18.dp)
+                )
+                Text(
+                    text = text.scheduleDateTimeLabel,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
+
+            Text(
+                text = formatScheduledDateTime(scheduledAtEpochMs),
+                style = MonoMetricStyle,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.testTag("scheduled_datetime_display")
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedButton(
+                    onClick = { showDatePicker = true },
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .testTag("schedule_date_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.CalendarMonth,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(text.schedulePickDateBtn, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+
+                OutlinedButton(
+                    onClick = { showTimePicker = true },
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .testTag("schedule_time_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Schedule,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(text.schedulePickTimeBtn, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                AssistChip(
+                    onClick = {
+                        onScheduledAtChange(System.currentTimeMillis() + 2 * 60 * 60 * 1000L)
+                    },
+                    label = { Text(text.schedulePreset2Hrs) },
+                    modifier = Modifier.testTag("schedule_preset_2h")
+                )
+                AssistChip(
+                    onClick = {
+                        val cal = Calendar.getInstance().apply {
+                            add(Calendar.DAY_OF_YEAR, 1)
+                            set(Calendar.HOUR_OF_DAY, 18)
+                            set(Calendar.MINUTE, 0)
+                            set(Calendar.SECOND, 0)
+                            set(Calendar.MILLISECOND, 0)
+                        }
+                        onScheduledAtChange(cal.timeInMillis)
+                    },
+                    label = { Text(text.schedulePresetTomorrow6Pm) },
+                    modifier = Modifier.testTag("schedule_preset_tomorrow")
+                )
+            }
+
+            Text(
+                text = text.scheduleHelperNote,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+
+    if (showDatePicker) {
+        val localCal = remember(scheduledAtEpochMs) {
+            Calendar.getInstance().apply { timeInMillis = scheduledAtEpochMs }
+        }
+        val initialUtcMillis = remember(scheduledAtEpochMs) {
+            Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
+                clear()
+                set(
+                    localCal.get(Calendar.YEAR),
+                    localCal.get(Calendar.MONTH),
+                    localCal.get(Calendar.DAY_OF_MONTH)
+                )
+            }.timeInMillis
+        }
+        val todayUtcMidnight = remember {
+            val now = Calendar.getInstance()
+            Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
+                clear()
+                set(now.get(Calendar.YEAR), now.get(Calendar.MONTH), now.get(Calendar.DAY_OF_MONTH))
+            }.timeInMillis
+        }
+
+        val datePickerState = rememberDatePickerState(
+            initialSelectedDateMillis = initialUtcMillis,
+            selectableDates = object : SelectableDates {
+                override fun isSelectableDate(utcTimeMillis: Long): Boolean {
+                    return utcTimeMillis >= todayUtcMidnight
+                }
+            }
+        )
+
+        DatePickerDialog(
+            onDismissRequest = { showDatePicker = false },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val selectedUtc = datePickerState.selectedDateMillis
+                        if (selectedUtc != null) {
+                            val utcCal = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
+                                timeInMillis = selectedUtc
+                            }
+                            val updatedLocal = Calendar.getInstance().apply {
+                                timeInMillis = scheduledAtEpochMs
+                                set(Calendar.YEAR, utcCal.get(Calendar.YEAR))
+                                set(Calendar.MONTH, utcCal.get(Calendar.MONTH))
+                                set(Calendar.DAY_OF_MONTH, utcCal.get(Calendar.DAY_OF_MONTH))
+                                set(Calendar.SECOND, 0)
+                                set(Calendar.MILLISECOND, 0)
+                            }
+                            onScheduledAtChange(updatedLocal.timeInMillis)
+                        }
+                        showDatePicker = false
+                    }
+                ) {
+                    Text(text.confirmSet)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDatePicker = false }) {
+                    Text(text.cancel)
+                }
+            }
+        ) {
+            DatePicker(state = datePickerState)
+        }
+    }
+
+    if (showTimePicker) {
+        val currentCal = remember(scheduledAtEpochMs) {
+            Calendar.getInstance().apply { timeInMillis = scheduledAtEpochMs }
+        }
+        val timePickerState = rememberTimePickerState(
+            initialHour = currentCal.get(Calendar.HOUR_OF_DAY),
+            initialMinute = currentCal.get(Calendar.MINUTE),
+            is24Hour = false
+        )
+
+        AlertDialog(
+            onDismissRequest = { showTimePicker = false },
+            title = { Text(text.schedulePickTimeBtn) },
+            text = { TimePicker(state = timePickerState) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val updatedLocal = Calendar.getInstance().apply {
+                            timeInMillis = scheduledAtEpochMs
+                            set(Calendar.HOUR_OF_DAY, timePickerState.hour)
+                            set(Calendar.MINUTE, timePickerState.minute)
+                            set(Calendar.SECOND, 0)
+                            set(Calendar.MILLISECOND, 0)
+                        }
+                        onScheduledAtChange(updatedLocal.timeInMillis)
+                        showTimePicker = false
+                    }
+                ) {
+                    Text(text.confirmSet)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showTimePicker = false }) {
+                    Text(text.cancel)
+                }
+            }
+        )
+    }
+}

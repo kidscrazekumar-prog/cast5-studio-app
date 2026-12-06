@@ -1,0 +1,269 @@
+package com.example.ui.model
+
+import com.example.data.local.AppLanguage
+
+data class YouTubeCategoryOption(
+    val id: String,
+    val labelEn: String,
+    val labelHi: String
+) {
+    fun label(lang: AppLanguage): String = if (lang == AppLanguage.HINDI) labelHi else labelEn
+}
+
+val YOUTUBE_CATEGORIES = listOf(
+    YouTubeCategoryOption("22", "People & Blogs", "पीपल और ब्लॉग्स"),
+    YouTubeCategoryOption("24", "Entertainment", "एंटरटेनमेंट"),
+    YouTubeCategoryOption("27", "Education", "एजुकेशन"),
+    YouTubeCategoryOption("28", "Science & Technology", "साइंस और टेक"),
+    YouTubeCategoryOption("20", "Gaming", "गेमिंग"),
+    YouTubeCategoryOption("10", "Music", "म्यूज़िक"),
+    YouTubeCategoryOption("26", "Howto & Style", "हाउ-टू और स्टाइल"),
+    YouTubeCategoryOption("23", "Comedy", "कॉमेडी"),
+    YouTubeCategoryOption("17", "Sports", "स्पोर्ट्स"),
+    YouTubeCategoryOption("25", "News & Politics", "न्यूज़ और पॉलिटिक्स")
+)
+
+class StudioText(val lang: AppLanguage) {
+    private val hi = lang == AppLanguage.HINDI
+
+    val appTitle get() = "Cast5 Studio"
+    val tabUpload get() = if (hi) "अपलोड" else "Upload"
+    val tabChannels get() = if (hi) "चैनल (5)" else "Channels"
+    val tabQueue get() = if (hi) "कतार" else "Queue"
+    val tabCoach get() = if (hi) "AI कोच" else "AI Coach"
+
+    val heroBadge get() = if (hi) "1 जगह अपलोड • 5 चैनल ऑटो-सिंक" else "1 UPLOAD • 5 CHANNELS AUTO-SYNC"
+    val heroTitle get() = if (hi) "एक बार वीडियो डालें,\nपाँचों चैनल पर एक साथ पब्लिश करें" else "Upload Once,\nPublish to 5 Channels"
+    fun channelsReadyCount(count: Int) = if (hi) "$count / 5 चैनल जुड़े हैं" else "$count / 5 Channels Linked"
+
+    val pickVideoTitle get() = if (hi) "वीडियो चुनें (यहाँ अपलोड करें)" else "Select Video to Broadcast"
+    val pickVideoSubtitle get() = if (hi) "MP4, MOV, MKV • फ़ोन गैलरी से चुनें" else "MP4, MOV, MKV • Pick from device"
+    val changeVideo get() = if (hi) "वीडियो बदलें" else "Change"
+    val videoDetailsSection get() = if (hi) "वीडियो की जानकारी (सभी चैनलों के लिए)" else "Video Metadata (Applied to All)"
+    val labelTitle get() = if (hi) "वीडियो टाइटल *" else "Video Title *"
+    val labelDescription get() = if (hi) "डिस्क्रिप्शन" else "Description"
+    val labelTags get() = if (hi) "टैग्स (कॉमा से अलग करें)" else "Tags (comma separated)"
+    val labelPrivacy get() = if (hi) "प्राइवेसी सेटिंग" else "Visibility"
+    val privacyPublic get() = if (hi) "Public (पब्लिक)" else "Public"
+    val privacyUnlisted get() = if (hi) "Unlisted" else "Unlisted"
+    val privacyPrivate get() = if (hi) "Private (प्राइवेट)" else "Private"
+    val privacyScheduled get() = if (hi) "शेड्यूल करें" else "Schedule"
+    val scheduleDateTimeLabel get() = if (hi) "पब्लिश होने का समय (YouTube Schedule)" else "Scheduled Publish Time"
+    val schedulePickDateBtn get() = if (hi) "तारीख चुनें" else "Pick Date"
+    val schedulePickTimeBtn get() = if (hi) "समय चुनें" else "Pick Time"
+    val schedulePreset2Hrs get() = if (hi) "+2 घंटे" else "+2 hrs"
+    val schedulePresetTomorrow6Pm get() = if (hi) "कल शाम 6 बजे" else "Tomorrow 6 PM"
+    val scheduleHelperNote get() = if (hi) "वीडियो अभी Private के रूप में अपलोड होगा और तय समय पर सभी चैनलों पर अपने-आप Public हो जाएगा।" else "Uploads now as Private and auto-publishes on all selected channels at the scheduled time."
+    val confirmSet get() = if (hi) "सेट करें" else "Set"
+    val labelCategory get() = if (hi) "कैटेगरी" else "Category"
+    val labelMadeForKids get() = if (hi) "क्या यह वीडियो बच्चों के लिए है? (Made for Kids)" else "Made for Kids"
+
+    val targetChannelsTitle get() = if (hi) "लक्ष्य YouTube चैनल (ऑटो अपलोड)" else "Target YouTube Channels"
+    val noChannelsPrompt get() = if (hi) "अभी कोई YouTube चैनल जुड़ा नहीं है। पहले कम से कम 1 (अधिकतम 5) चैनल जोड़ें।" else "No YouTube channels linked yet. Link up to 5 channels to start."
+    val goToChannels get() = if (hi) "चैनल जोड़ें" else "Link Channels"
+
+    fun uploadNowCta(count: Int) = if (hi) {
+        if (count > 0) "$count चैनलों पर एक साथ अपलोड करें" else "अपलोड करने के लिए चैनल जोड़ें"
+    } else {
+        if (count > 0) "Upload to $count Channels Now" else "Link a Channel First"
+    }
+    val preparingVideo get() = if (hi) "वीडियो तैयार हो रहा है..." else "Preparing video for upload..."
+
+    // Channels screen
+    val channelsHeaderTitle get() = if (hi) "5 YouTube चैनल स्लॉट" else "5 YouTube Channel Slots"
+    val channelsHeaderDesc get() = if (hi) "हर स्लॉट में अलग Google / Brand YouTube चैनल लिंक करें। वीडियो एक जगह अपलोड करने पर सभी चालू चैनलों पर ऑटोमैटिक अपलोड होगा।" else "Connect up to 5 separate Google or Brand YouTube channels. Every enabled slot receives your video automatically."
+    val emptyChannelsTip get() = if (hi) "नीचे दिए गए स्लॉट 01 से 05 पर टैप करके अपने YouTube चैनल जोड़ें" else "Tap any slot 01–05 below to authorize a YouTube channel"
+    fun slotLabel(index: Int) = if (hi) "स्लॉट 0$index" else "SLOT 0$index"
+    val emptySlotTitle get() = if (hi) "खाली स्लॉट — चैनल जोड़ें" else "Empty Slot — Link Channel"
+    val emptySlotSubtitle get() = if (hi) "YouTube OAuth से कनेक्ट करें" else "Authorize via YouTube OAuth"
+    val connectBtn get() = if (hi) "जोड़ें" else "Link"
+    val reauthBtn get() = if (hi) "री-ऑथ" else "Re-auth"
+    val autoUploadOn get() = if (hi) "ऑटो-अपलोड चालू" else "Auto-upload ON"
+    val autoUploadOff get() = if (hi) "पॉज़्ड" else "Paused"
+    fun subscribersLabel(subs: String) = if (hi) "$subs सब्सक्राइबर्स" else "$subs subscribers"
+
+    // Connect Sheet
+    fun connectSlotTitle(slot: Int) = if (hi) "स्लॉट 0$slot में YouTube चैनल जोड़ें" else "Link YouTube Channel (Slot 0$slot)"
+    val connectGooglePrimary get() = if (hi) "Google अकाउंट चुनकर कनेक्ट करें" else "Connect via Google Account"
+    val connectGoogleDirect get() = if (hi) "डिफ़ॉल्ट Google OAuth से जोड़ें" else "Quick Authorize (Default Account)"
+    val connectTokenToggle get() = if (hi) "या OAuth2 Access Token से जोड़ें (एडवांस्ड)" else "Or Connect with OAuth2 Access Token"
+    val tokenHint get() = if (hi) "ya29.a0... Bearer टोकन पेस्ट करें" else "Paste OAuth2 Bearer token (ya29...)"
+    val verifyAndSave get() = if (hi) "चैनल सत्यापित करें और जोड़ें" else "Verify & Link Channel"
+    val verifying get() = if (hi) "चैनल की जाँच हो रही है..." else "Verifying channel..."
+    val cancel get() = if (hi) "रद्द करें" else "Cancel"
+
+    // Queue Screen
+    val queueTitle get() = if (hi) "मल्टी-चैनल अपलोड कतार" else "Multi-Channel Upload Queue"
+    val clearCompleted get() = if (hi) "पूर्ण हटाएँ" else "Clear Done"
+    val queueEmptyTitle get() = if (hi) "अभी कोई अपलोड कतार नहीं है" else "No Uploads Yet"
+    val queueEmptyDesc get() = if (hi) "अपलोड टैब से एक वीडियो चुनें — वह सभी जुड़े हुए चैनलों पर एक साथ यहाँ दिखेगा।" else "Select a video in the Upload tab to broadcast it across all linked channels simultaneously."
+    val openOnYoutube get() = if (hi) "YouTube पर देखें" else "Open Video"
+    val retry get() = if (hi) "पुनः प्रयास" else "Retry"
+    val statusQueued get() = if (hi) "कतार में" else "Queued"
+    val statusInitializing get() = if (hi) "शुरू हो रहा है" else "Initializing"
+    val statusUploading get() = if (hi) "अपलोड हो रहा है" else "Uploading"
+    val statusCompleted get() = if (hi) "सफल ✓" else "Published ✓"
+    val statusFailed get() = if (hi) "विफल" else "Failed"
+    val statusCancelled get() = if (hi) "रद्द" else "Cancelled"
+
+    val msgNeedTitle get() = if (hi) "कृपया वीडियो का टाइटल लिखें।" else "Please enter a video title."
+    val msgNeedVideo get() = if (hi) "कृपया पहले एक वीडियो चुनें।" else "Please select a video first."
+    val msgNeedChannel get() = if (hi) "कम से कम एक YouTube चैनल चुनें।" else "Select at least one linked channel."
+    val msgScheduleMustBeFuture get() = if (hi) "कृपया भविष्य की तारीख और समय चुनें (कम से कम 2 मिनट आगे)।" else "Please pick a scheduled time at least 2 minutes in the future."
+    val scheduledBadgePrefix get() = if (hi) "शेड्यूल्ड" else "Scheduled"
+    val msgUploadStarted get() = if (hi) "सभी चुने गए चैनलों पर अपलोड शुरू हो गया है!" else "Simultaneous upload started across selected channels!"
+    fun msgChannelLinked(name: String) = if (hi) "चैनल जुड़ गया: $name" else "Linked channel: $name"
+
+    // Auth Screen
+    val authTitle get() = if (hi) "Cast5 Studio में साइन इन करें" else "Sign in to Cast5 Studio"
+    val authSubtitle get() = if (hi) "अपने 5 YouTube चैनलों को सुरक्षित रूप से जोड़ने और एक साथ वीडियो अपलोड करने के लिए अपने Google अकाउंट से लॉग इन करें।" else "Sign in with Google to securely manage your 5 YouTube channels and broadcast videos in one tap."
+    val signInWithGoogle get() = if (hi) "Google से साइन इन करें" else "Sign in with Google"
+    val checkingSession get() = if (hi) "आपका सेशन जाँचा जा रहा है..." else "Checking your session..."
+    val signOutLabel get() = if (hi) "साइन आउट" else "Sign out"
+    fun videoCountLabel(count: String) = if (hi) "$count वीडियो" else "$count videos"
+    val syncStatsBtn get() = if (hi) "सिंक" else "Sync"
+    fun msgChannelSynced(name: String) = if (hi) "चैनल डेटा अपडेट हुआ: $name" else "Synced metadata: $name"
+
+    // AI Pre-Flight Scorer & Channel Fit Decision
+    val aiPreflightTitle get() = if (hi) "AI प्री-फ़्लाइट स्कोर और चैनल फ़िट जाँच" else "AI Pre-Flight Score & Channel Fit"
+    val aiPreflightDesc get() = if (hi) "अपलोड से पहले टाइटल/SEO को 0–100 पर स्कोर करें, हाँ/ना जाँच देखें और 5 चैनलों को फिट के हिसाब से रैंक करें।" else "Score title & SEO 0–100, run Yes/No readiness checks, and rank your channels before broadcasting."
+    val aiRunCheckBtn get() = if (hi) "AI से स्कोर और चैनल रैंक जाँचें" else "Run AI Score & Fit Check"
+    val aiChecking get() = if (hi) "Gemini स्कोर और चैनल फ़िट निकाल रहा है..." else "Gemini is scoring & ranking channels..."
+    val aiOverallScore get() = if (hi) "कुल स्कोर" else "Overall"
+    val aiHookScore get() = if (hi) "हुक/CTR" else "Hook"
+    val aiSeoScore get() = if (hi) "SEO स्कोर" else "SEO"
+    val aiCheckHook get() = if (hi) "टाइटल हुक मजबूत" else "Strong Title Hook"
+    val aiCheckSeo get() = if (hi) "SEO और टैग तैयार" else "SEO & Tags Ready"
+    val aiCheckReady get() = if (hi) "ब्रॉडकास्ट के लिए तैयार" else "Ready to Publish"
+    val aiYes get() = if (hi) "हाँ" else "YES"
+    val aiNo get() = if (hi) "नहीं" else "NO"
+    val aiRecommendedPrivacy get() = if (hi) "सुझाई गई प्राइवेसी" else "Suggested Visibility"
+    val aiSuggestedTitleLabel get() = if (hi) "बेहतर टाइटल सुझाव" else "Suggested High-CTR Title"
+    val aiSuggestedTagsLabel get() = if (hi) "सुझाए गए टैग्स" else "Suggested Tags"
+    val aiApplySuggestionsBtn get() = if (hi) "सुझाया टाइटल और टैग्स लागू करें" else "Apply Suggested Title & Tags"
+    val aiSuggestionsAppliedMsg get() = if (hi) "AI द्वारा सुझाया टाइटल, टैग्स और प्राइवेसी लागू हो गए।" else "Applied AI-suggested title, tags, and visibility."
+    val aiChannelFitTitle get() = if (hi) "AI चैनल रैंकिंग (सर्वश्रेष्ठ फ़िट पहले)" else "Channel Fit Ranking (Best Match First)"
+
+    // AI Coach Chat
+    val coachHeaderTitle get() = if (hi) "Cast5 AI क्रिएटर कोच" else "Cast5 AI Creator Coach"
+    val coachHeaderDesc get() = if (hi) "अपने 5 YouTube चैनलों के लिए टाइटल, टैग्स, अपलोड रणनीति और ग्रोथ प्लान पूछें।" else "Ask Gemini for high-CTR titles, SEO tags, and multi-channel publishing strategy."
+    val coachConnectedPrefix get() = if (hi) "जुड़े चैनल" else "Linked"
+    val coachClearBtn get() = if (hi) "रीसेट" else "Clear"
+    val coachWelcomeTitle get() = if (hi) "Gemini के साथ YouTube ग्रोथ चैट" else "Multi-Channel YouTube Strategy Chat"
+    val coachStartersLabel get() = if (hi) "जल्दी शुरू करें:" else "Try asking:"
+    val coachInputHint get() = if (hi) "टाइटल, SEO टैग या 5-चैनल प्लान पूछें..." else "Ask about titles, tags, or 5-channel strategy..."
+    val coachSendDesc get() = if (hi) "संदेश भेजें" else "Send message"
+    val coachThinking get() = if (hi) "Gemini लिख रहा है..." else "Gemini is typing..."
+    val coachStarterPrompts: List<String>
+        get() = if (hi) {
+            listOf(
+                "एक ही वीडियो को 5 अलग चैनलों पर बिना डुप्लीकेट समस्या के कैसे डालें?",
+                "मेरे अगले टेक वीडियो के लिए 5 हाई-CTR हिंदी+अंग्रेज़ी टाइटल बताओ",
+                "Shorts और लॉन्ग वीडियो के लिए बेस्ट अपलोड चेकलिस्ट दो",
+                "डिस्क्रिप्शन और टैग्स से ज़्यादा सर्च व्यूज़ कैसे लाएँ?"
+            )
+        } else {
+            listOf(
+                "How do I publish one video across 5 channels without duplicate-content issues?",
+                "Give me 5 high-CTR title ideas for my next tech tutorial",
+                "Build a pre-upload checklist for Shorts + long-form broadcasts",
+                "How should I structure my description and tags for YouTube Search?"
+            )
+        }
+
+    // Settings, Support, Legal, Account Deletion & AI Reporting
+    val settingsTitle get() = if (hi) "सेटिंग्स और सहायता" else "Settings & Support"
+    val settingsAccountLabel get() = if (hi) "Google क्रिएटर अकाउंट" else "Creator Account"
+    val backLabel get() = if (hi) "वापस" else "Back"
+    val closeLabel get() = if (hi) "बंद करें" else "Close"
+    val loadingLabel get() = if (hi) "लोड हो रहा है..." else "Loading..."
+    val submittingLabel get() = if (hi) "सहेजा जा रहा है..." else "Submitting..."
+
+    val faqTitle get() = if (hi) "मदद और अक्सर पूछे जाने वाले प्रश्न (FAQ)" else "Help & FAQ"
+    val faqItems: List<Pair<String, String>>
+        get() = if (hi) {
+            listOf(
+                "1 वीडियो 5 YouTube चैनलों पर एक साथ कैसे अपलोड होता है?" to
+                    "चैनल (5) टैब में अपने 5 YouTube चैनल जोड़ें। फिर अपलोड टैब में वीडियो और जानकारी भरें — Cast5 Studio सभी चालू स्लॉट पर बैकग्राउंड में एक साथ Resumable Upload करता है।",
+                "दूसरा चैनल जोड़ते समय 'Access blocked / Google verification' क्यों दिखता है?" to
+                    "जब ऐप Testing मोड में होता है, तो Google Cloud Console → OAuth consent screen → Audience (Test users) में उस दूसरे चैनल का Gmail ID जोड़ना ज़रूरी होता है। जोड़ते ही वह तुरंत कनेक्ट हो जाएगा।",
+                "शेड्यूल (Schedule) कैसे काम करता है?" to
+                    "शेड्यूल चुनने पर वीडियो अभी Private रूप में YouTube पर अपलोड हो जाता है और आपके चुने गए समय पर YouTube द्वारा अपने-आप Public हो जाता है।",
+                "मेरा Firebase डेटा कैसे सुरक्षित रहता है?" to
+                    "आपके सपोर्ट संदेश और AI रिपोर्ट आपकी यूनीक Firebase User ID से जुड़े होते हैं। कोई दूसरा यूज़र आपका डेटा देख या बदल नहीं सकता।"
+            )
+        } else {
+            listOf(
+                "How does 1-to-5 channel broadcasting work?" to
+                    "Link up to 5 YouTube channels in the Channels tab, pick one video in Upload, and Cast5 Studio runs parallel resumable uploads across every enabled slot.",
+                "Why does a 2nd Gmail show 'Access blocked / Google verification'?" to
+                    "While your OAuth consent screen is in Testing mode, add every channel's Gmail address under Google Cloud Console → OAuth consent screen → Test users.",
+                "How does Scheduled Publishing work?" to
+                    "Videos upload immediately as Private with a publishAt timestamp, and YouTube automatically publishes them at your scheduled date and time.",
+                "How is my Firebase data protected?" to
+                    "All support tickets and AI content flags are stored strictly under your unique Firebase Auth UID with zero-trust Firestore rules."
+            )
+        }
+
+    val supportTitle get() = if (hi) "सपोर्ट से संपर्क करें (Contact Support)" else "Contact Support"
+    val supportDesc get() = if (hi) "आपकी समस्या सीधे आपके खाते से जुड़े Firebase सपोर्ट लॉग में सुरक्षित सहेजी जाती है।" else "Submit a message saved securely under your account in Firebase."
+    val supportCatGeneral get() = if (hi) "सामान्य" else "General"
+    val supportCatChannel get() = if (hi) "चैनल लिंक" else "Channels"
+    val supportCatUpload get() = if (hi) "अपलोड समस्या" else "Uploads"
+    val supportCatSchedule get() = if (hi) "शेड्यूल" else "Schedule"
+    val supportCatAccount get() = if (hi) "अकाउंट" else "Account"
+    val supportEmailLabel get() = if (hi) "संपर्क ईमेल" else "Contact Email"
+    val supportSubjectLabel get() = if (hi) "विषय (कम से कम 3 अक्षर)" else "Subject (min 3 chars)"
+    val supportMessageLabel get() = if (hi) "संदेश (कम से कम 10 अक्षर)" else "Message (min 10 chars)"
+    val supportSubmitBtn get() = if (hi) "सपोर्ट संदेश भेजें" else "Send Support Message"
+    val supportHistoryTitle get() = if (hi) "आपके पिछले सपोर्ट संदेश" else "Your Recent Support Messages"
+    val supportNoTickets get() = if (hi) "अभी तक कोई सपोर्ट संदेश नहीं भेजा गया है।" else "No support messages submitted yet."
+
+    val legalSectionTitle get() = if (hi) "गोपनीयता और नियम" else "Legal & Policies"
+    val privacyPolicyTitle get() = if (hi) "गोपनीयता नीति" else "Privacy Policy"
+    val termsTitle get() = if (hi) "नियम और शर्तें" else "Terms & Conditions"
+    val privacyPolicyBody get() = if (hi) {
+        "Cast5 Studio गोपनीयता नीति\n\n" +
+            "1. डेटा संग्रह: हम आपकी Google साइन-इन पहचान (UID और ईमेल), आपके द्वारा जोड़े गए YouTube चैनल प्रोफ़ाइल, सपोर्ट संदेश और AI फ़ीडबैक रिपोर्ट का उपयोग केवल ऐप की सेवाएँ देने के लिए करते हैं।\n\n" +
+            "2. YouTube API उपयोग: वीडियो अपलोड और चैनल सूची YouTube Data API v3 के माध्यम से सीधे आपके अधिकृत OAuth टोकन का उपयोग करके चलती है। वीडियो फ़ाइलें हमारे सर्वर पर सहेजी नहीं जातीं।\n\n" +
+            "3. यूज़र अलगाव: आपका Firebase डेटा सख्ती से आपकी यूनीक User ID से जुड़ा है। कोई अन्य यूज़र आपके दस्तावेज़ नहीं देख सकता।\n\n" +
+            "4. डेटा हटाना: आप सेटिंग्स में जाकर कभी भी 'अकाउंट हटाएँ' बटन से अपना खाता और सारा Firebase डेटा स्थायी रूप से हटा सकते हैं।"
+    } else {
+        "Cast5 Studio Privacy Policy\n\n" +
+            "1. Information We Collect: We use your Google Sign-In identity (Firebase UID and email), connected YouTube channel metadata, support messages you submit, and AI content reports solely to operate the app.\n\n" +
+            "2. YouTube API Services: Video uploads and channel metadata syncing operate directly via YouTube Data API v3 using your authorized OAuth tokens. Your video files are never uploaded to third-party storage outside YouTube.\n\n" +
+            "3. Strict User Isolation: All Firebase records are isolated under your unique User ID via security rules so only you can read or delete your data.\n\n" +
+            "4. Account & Data Deletion: You may permanently delete your account and all associated Firebase records at any time from Settings → Delete Account."
+    }
+    val termsBody get() = if (hi) {
+        "Cast5 Studio नियम और शर्तें\n\n" +
+            "1. सेवा का उपयोग: आप अपने YouTube चैनलों पर वीडियो अपलोड करने के लिए YouTube की सेवा की शर्तों (YouTube Terms of Service) और कॉपीराइट नियमों का पालन करने के लिए स्वयं ज़िम्मेदार हैं।\n\n" +
+            "2. AI सुझाव: Gemini AI द्वारा दिए गए टाइटल, SEO स्कोर और कोचिंग सुझाव केवल मार्गदर्शन के लिए हैं; प्रकाशित करने से पहले सामग्री की समीक्षा करना आपकी ज़िम्मेदारी है।\n\n" +
+            "3. अनुचित सामग्री रिपोर्ट: किसी भी अनुचित या गलत AI उत्तर को आप 'रिपोर्ट / फ्लैग' बटन से रिपोर्ट कर सकते हैं।\n\n" +
+            "4. खाता समाप्ति: आप किसी भी समय अपना खाता और जुड़ा हुआ डेटा हटा सकते हैं।"
+    } else {
+        "Cast5 Studio Terms & Conditions\n\n" +
+            "1. Acceptable Use: By connecting YouTube channels and publishing videos with Cast5 Studio, you agree to comply with the YouTube Terms of Service and Google API Services User Data Policy.\n\n" +
+            "2. AI-Generated Guidance: Scores, rankings, and creator coach responses generated by Gemini AI are advisory tools; you remain responsible for all published titles, tags, and videos.\n\n" +
+            "3. Content Reporting: You may flag inappropriate or inaccurate AI outputs using the Report/Flag button on any AI result.\n\n" +
+            "4. Termination: You can permanently delete your account and stored Firebase records at any time through Settings."
+    }
+
+    val deleteAccountTitle get() = if (hi) "अकाउंट स्थायी रूप से हटाएँ" else "Delete Account"
+    val deleteAccountDesc get() = if (hi) "यह आपका Firebase खाता, सभी सपोर्ट टिकट, AI रिपोर्ट और जुड़े चैनल सेटअप हमेशा के लिए हटा देगा।" else "Permanently deletes your Firebase user account, support messages, AI reports, and local channel links."
+    val deleteAccountBtn get() = if (hi) "मेरा अकाउंट और डेटा हटाएँ" else "Delete Account & Data"
+    val deletingAccountLabel get() = if (hi) "अकाउंट हटाया जा रहा है..." else "Deleting account..."
+    val deleteAccountConfirmTitle get() = if (hi) "क्या आप पक्का अकाउंट हटाना चाहते हैं?" else "Permanently Delete Account?"
+    val deleteAccountConfirmDesc get() = if (hi) "यह कार्रवाई वापस नहीं हो सकती। आपका लॉग-इन खाता और सारा Firebase डेटा स्थायी रूप से मिटा दिया जाएगा।" else "This action cannot be undone. Your Firebase account and all user data will be permanently erased."
+    val deleteAccountConfirmBtn get() = if (hi) "हाँ, स्थायी रूप से हटाएँ" else "Yes, Delete Permanently"
+
+    val reportBtnLabel get() = if (hi) "रिपोर्ट" else "Report"
+    val reportTitle get() = if (hi) "AI उत्तर रिपोर्ट करें" else "Report AI Response"
+    val reportSubtitle get() = if (hi) "बताएँ कि यह AI सामग्री क्यों गलत या अनुचित है:" else "Tell us why this AI output should be flagged:"
+    val reportReasonInaccurate get() = if (hi) "गलत / भ्रामक" else "Inaccurate"
+    val reportReasonInappropriate get() = if (hi) "अनुचित" else "Inappropriate"
+    val reportReasonHarmful get() = if (hi) "नुकसानदेह" else "Harmful"
+    val reportReasonOther get() = if (hi) "अन्य" else "Other"
+    val reportDetailsHint get() = if (hi) "अतिरिक्त विवरण (वैकल्पिक)" else "Additional details (optional)"
+    val reportSubmitBtn get() = if (hi) "रिपोर्ट भेजें" else "Submit Report"
+}

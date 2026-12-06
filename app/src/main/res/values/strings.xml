@@ -1,0 +1,7 @@
+<resources>
+    <string name="app_name">Cast5 Studio</string>
+    <string name="upload_notification_channel_id">cast5_upload_channel</string>
+    <string name="upload_notification_channel_name">YouTube Multi-Channel Uploads</string>
+    <string name="upload_notification_title">Uploading to YouTube Channels</string>
+    <string name="upload_notification_cancel">Cancel</string>
+</resources>
