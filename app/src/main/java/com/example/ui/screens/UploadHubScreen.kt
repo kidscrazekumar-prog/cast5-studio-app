@@ -6,6 +6,10 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -27,8 +31,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Cancel
@@ -75,6 +80,7 @@ import androidx.compose.material3.TimePicker
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -83,12 +89,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -412,38 +424,61 @@ fun UploadHubScreen(
                             color = MaterialTheme.colorScheme.onSurface
                         )
 
-                        OutlinedTextField(
+                        val focusManager = LocalFocusManager.current
+                        AdaptiveExpandingTextField(
                             value = state.title,
                             onValueChange = onTitleChange,
-                            label = { Text(text.labelTitle) },
-                            supportingText = {
-                                Text("${state.title.length}/100", style = MonoMetricStyle)
+                            label = text.labelTitle,
+                            maxLength = 100,
+                            allowNewLines = false,
+                            minLines = 1,
+                            maxLines = 5,
+                            keyboardOptions = KeyboardOptions(
+                                capitalization = KeyboardCapitalization.Sentences,
+                                imeAction = ImeAction.Next
+                            ),
+                            keyboardActions = KeyboardActions(
+                                onNext = { focusManager.moveFocus(FocusDirection.Down) }
+                            ),
+                            supportingText = { currentText ->
+                                Text("${currentText.length}/100", style = MonoMetricStyle)
                             },
-                            singleLine = true,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("video_title_input")
+                            testTag = "video_title_input"
                         )
 
-                        OutlinedTextField(
+                        AdaptiveExpandingTextField(
                             value = state.description,
                             onValueChange = onDescriptionChange,
-                            label = { Text(text.labelDescription) },
+                            label = text.labelDescription,
+                            maxLength = 5000,
+                            allowNewLines = true,
                             minLines = 3,
-                            maxLines = 5,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("video_description_input")
+                            maxLines = 10,
+                            keyboardOptions = KeyboardOptions(
+                                capitalization = KeyboardCapitalization.Sentences,
+                                imeAction = ImeAction.Default
+                            ),
+                            supportingText = { currentText ->
+                                Text("${currentText.length}/5000", style = MonoMetricStyle)
+                            },
+                            testTag = "video_description_input"
                         )
 
-                        OutlinedTextField(
+                        AdaptiveExpandingTextField(
                             value = state.tagsCsv,
                             onValueChange = onTagsChange,
-                            label = { Text(text.labelTags) },
-                            singleLine = true,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("video_tags_input")
+                            label = text.labelTags,
+                            maxLength = 500,
+                            allowNewLines = false,
+                            minLines = 1,
+                            maxLines = 4,
+                            keyboardOptions = KeyboardOptions(
+                                imeAction = ImeAction.Done
+                            ),
+                            keyboardActions = KeyboardActions(
+                                onDone = { focusManager.clearFocus() }
+                            ),
+                            testTag = "video_tags_input"
                         )
 
                         Text(
@@ -830,6 +865,97 @@ private fun CustomThumbnailCard(
             }
         }
     }
+}
+
+@Composable
+private fun AdaptiveExpandingTextField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    label: String,
+    maxLength: Int,
+    allowNewLines: Boolean,
+    minLines: Int = 1,
+    maxLines: Int = 5,
+    keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+    keyboardActions: KeyboardActions = KeyboardActions.Default,
+    supportingText: (@Composable (String) -> Unit)? = null,
+    testTag: String
+) {
+    val pendingDispatches = remember { ArrayDeque<String>() }
+    var fieldValue by remember {
+        val initial = value.take(maxLength)
+        mutableStateOf(TextFieldValue(text = initial, selection = TextRange(initial.length)))
+    }
+
+    LaunchedEffect(value) {
+        val normalized = value.take(maxLength)
+        if (pendingDispatches.contains(normalized)) {
+            while (pendingDispatches.isNotEmpty()) {
+                if (pendingDispatches.removeFirst() == normalized) break
+            }
+            return@LaunchedEffect
+        }
+        pendingDispatches.clear()
+        if (normalized != fieldValue.text) {
+            fieldValue = TextFieldValue(
+                text = normalized,
+                selection = TextRange(normalized.length)
+            )
+        }
+    }
+
+    OutlinedTextField(
+        value = fieldValue,
+        onValueChange = { incoming ->
+            val cleanedText = if (allowNewLines) {
+                incoming.text
+            } else {
+                incoming.text
+                    .replace("\r\n", " ")
+                    .replace('\n', ' ')
+                    .replace('\r', ' ')
+            }
+            val boundedText = if (cleanedText.length > maxLength) {
+                cleanedText.take(maxLength)
+            } else {
+                cleanedText
+            }
+            val clampedSelection = TextRange(
+                start = incoming.selection.start.coerceIn(0, boundedText.length),
+                end = incoming.selection.end.coerceIn(0, boundedText.length)
+            )
+            val clampedComposition = if (boundedText == incoming.text) {
+                incoming.composition
+            } else {
+                null
+            }
+            val nextValue = incoming.copy(
+                text = boundedText,
+                selection = clampedSelection,
+                composition = clampedComposition
+            )
+            val textChanged = nextValue.text != fieldValue.text
+            fieldValue = nextValue
+            if (textChanged) {
+                if (pendingDispatches.size >= 24) {
+                    pendingDispatches.removeFirst()
+                }
+                pendingDispatches.addLast(nextValue.text)
+                onValueChange(nextValue.text)
+            }
+        },
+        label = { Text(label) },
+        supportingText = supportingText?.let { block -> { block(fieldValue.text) } },
+        singleLine = false,
+        minLines = minLines,
+        maxLines = maxLines,
+        keyboardOptions = keyboardOptions,
+        keyboardActions = keyboardActions,
+        modifier = Modifier
+            .fillMaxWidth()
+            .animateContentSize(animationSpec = spring(stiffness = Spring.StiffnessMediumLow))
+            .testTag(testTag)
+    )
 }
 
 @Composable

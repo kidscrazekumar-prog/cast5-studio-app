@@ -291,7 +291,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun updateTags(value: String) {
-        draftState.update { it.copy(tagsCsv = value) }
+        draftState.update { it.copy(tagsCsv = value.take(500)) }
     }
 
     fun updatePrivacy(status: String) {
