@@ -1,6 +1,7 @@
 package com.example.data.remote
 
 import androidx.annotation.Keep
+import androidx.compose.runtime.Immutable
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.DocumentId
 import com.google.firebase.firestore.IgnoreExtraProperties
@@ -17,6 +18,7 @@ data class UserProfile(
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
 
+@Immutable
 @Keep
 @IgnoreExtraProperties
 data class SupportTicket(
@@ -42,4 +44,21 @@ data class AiContentReport(
     val details: String = "",
     val status: String = "submitted",
     @ServerTimestamp val createdAt: Timestamp? = null
+)
+
+@Immutable
+@Keep
+@IgnoreExtraProperties
+data class KaizenReview(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val reviewerName: String = "",
+    val pillar: String = "ui_ux",
+    val currentIssue: String = "",
+    val proposedImprovement: String = "",
+    val expectedBenefit: String = "",
+    val status: String = "submitted",
+    val updateVersion: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
 )

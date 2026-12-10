@@ -113,6 +113,58 @@
         }
       },
       "required": ["userId", "source", "reason", "contentExcerpt", "details", "status", "createdAt"]
+    },
+    "KaizenReview": {
+      "title": "KaizenReview",
+      "description": "Industry-style Kaizen continuous improvement review submitted by a user with contributor name attribution.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID owning this Kaizen record."
+        },
+        "reviewerName": {
+          "type": "string",
+          "description": "Contributor name shown in Kaizen Credits button and board (2 to 60 characters)."
+        },
+        "pillar": {
+          "type": "string",
+          "enum": ["ui_ux", "upload_speed", "thumbnails_seo", "scheduling", "ai_coach", "other"],
+          "description": "Kaizen improvement focus area."
+        },
+        "currentIssue": {
+          "type": "string",
+          "description": "Observed workflow bottleneck or issue (3 to 300 characters)."
+        },
+        "proposedImprovement": {
+          "type": "string",
+          "description": "Suggested Kaizen improvement (5 to 600 characters)."
+        },
+        "expectedBenefit": {
+          "type": "string",
+          "description": "Optional expected creator impact (0 to 200 characters)."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["submitted", "implemented"],
+          "description": "Lifecycle status of the Kaizen improvement."
+        },
+        "updateVersion": {
+          "type": "string",
+          "description": "Release/update tag when marked implemented (0 to 32 characters)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written with FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written with FieldValue.serverTimestamp()."
+        }
+      },
+      "required": ["userId", "reviewerName", "pillar", "currentIssue", "proposedImprovement", "expectedBenefit", "status", "updateVersion", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -127,6 +179,10 @@
     "/users/{userId}/ai_reports/{reportId}": {
       "schema": { "$ref": "#/entities/AiContentReport" },
       "description": "User-submitted AI output reports strictly scoped under {userId}."
+    },
+    "/users/{userId}/kaizen_reviews/{reviewId}": {
+      "schema": { "$ref": "#/entities/KaizenReview" },
+      "description": "Kaizen improvement reviews and contributor attributions scoped under {userId}."
     }
   }
 }

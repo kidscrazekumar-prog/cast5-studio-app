@@ -41,10 +41,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import com.example.R
 import com.example.data.model.YouTubeChannel
 import com.example.ui.model.StudioText
@@ -62,6 +64,7 @@ fun ChannelsScreen(
     onRemoveChannel: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     val channelMap = remember(state.channels) { state.channels.associateBy { it.slotIndex } }
 
     Box(
@@ -75,7 +78,7 @@ fun ChannelsScreen(
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            item {
+            item(key = "header", contentType = "header") {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
                         text = text.channelsHeaderTitle,
@@ -90,7 +93,14 @@ fun ChannelsScreen(
             }
 
             if (state.channels.isEmpty()) {
-                item {
+                item(key = "empty_banner", contentType = "empty_banner") {
+                    val emptyBannerRequest = remember(context) {
+                        ImageRequest.Builder(context)
+                            .data(R.drawable.img_empty_channels)
+                            .size(720, 538)
+                            .crossfade(false)
+                            .build()
+                    }
                     Card(
                         shape = MaterialTheme.shapes.large,
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
@@ -101,7 +111,7 @@ fun ChannelsScreen(
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
                             AsyncImage(
-                                model = R.drawable.img_empty_channels,
+                                model = emptyBannerRequest,
                                 contentDescription = text.emptyChannelsTip,
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier
@@ -119,7 +129,11 @@ fun ChannelsScreen(
                 }
             }
 
-            items(count = 5, key = { it }) { idx ->
+            items(
+                count = 5,
+                key = { it },
+                contentType = { "channel_slot" }
+            ) { idx ->
                 val slot = idx + 1
                 val channel = channelMap[slot]
                 ChannelSlotCard(
@@ -134,7 +148,7 @@ fun ChannelsScreen(
                 )
             }
 
-            item { Spacer(Modifier.height(12.dp)) }
+            item(key = "bottom_spacer", contentType = "spacer") { Spacer(Modifier.height(12.dp)) }
         }
     }
 }
@@ -221,9 +235,17 @@ private fun ChannelSlotCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
+                    val context = LocalContext.current
+                    val avatarRequest = remember(context, channel.thumbnailUrl) {
+                        ImageRequest.Builder(context)
+                            .data(channel.thumbnailUrl)
+                            .size(144, 144)
+                            .crossfade(false)
+                            .build()
+                    }
                     Box {
                         AsyncImage(
-                            model = channel.thumbnailUrl,
+                            model = avatarRequest,
                             contentDescription = channel.title,
                             contentScale = ContentScale.Crop,
                             modifier = Modifier

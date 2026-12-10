@@ -198,3 +198,78 @@ test("AI reports: owner can create, list, delete own reports; cross-user and inv
     aliceDb.collection("users").doc(ALICE_UID).collection("ai_reports").doc("rep_1").delete()
   );
 });
+
+test("Kaizen reviews: owner can submit, list, mark implemented once, and delete; invalid/terminal/cross-user rejected", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const ts = new Date(Date.now() - 3000);
+
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("kaizen_reviews").doc("kz_1").set({
+      userId: ALICE_UID,
+      reviewerName: "Rahul Kumar",
+      pillar: "ui_ux",
+      currentIssue: "Title box clipped long text horizontally",
+      proposedImprovement: "Auto-expand title box vertically like YouTube Studio",
+      expectedBenefit: "Easier cursor placement and faster editing",
+      status: "submitted",
+      updateVersion: "",
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  // List query mirrors repository
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("kaizen_reviews").orderBy("createdAt", "desc").get()
+  );
+
+  // Unauthenticated or cross-user read/write blocked
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("kaizen_reviews").get());
+  await assertFails(
+    bobDb.collection("users").doc(ALICE_UID).collection("kaizen_reviews").doc("kz_1").update({
+      status: "implemented",
+      updateVersion: "v1.5",
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+
+  // Cannot create directly as implemented or modify immutable fields
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("kaizen_reviews").doc("kz_bad").set({
+      userId: ALICE_UID,
+      reviewerName: "Rahul",
+      pillar: "ui_ux",
+      currentIssue: "Issue description",
+      proposedImprovement: "Direct implemented attempt",
+      expectedBenefit: "",
+      status: "implemented",
+      updateVersion: "v1.0",
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  // Owner can mark submitted review as implemented
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("kaizen_reviews").doc("kz_1").update({
+      status: "implemented",
+      updateVersion: "v2.0",
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+
+  // Terminal state lock: once implemented, further updates are rejected
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("kaizen_reviews").doc("kz_1").update({
+      status: "implemented",
+      updateVersion: "v2.1",
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+
+  // Owner delete succeeds
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("kaizen_reviews").doc("kz_1").delete()
+  );
+});

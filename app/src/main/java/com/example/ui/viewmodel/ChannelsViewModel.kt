@@ -1,8 +1,10 @@
 package com.example.ui.viewmodel
 
 import android.app.Application
+import androidx.compose.runtime.Immutable
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.appContainer
 import com.example.data.local.AppLanguage
 import com.example.data.local.PreferencesManager
 import com.example.data.model.YouTubeChannel
@@ -17,6 +19,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
+@Immutable
 data class ChannelsUiState(
     val channels: List<YouTubeChannel> = emptyList(),
     val language: AppLanguage = AppLanguage.HINDI,
@@ -39,8 +42,8 @@ private data class ChannelsInteractionState(
 
 class ChannelsViewModel @JvmOverloads constructor(
     application: Application,
-    private val channelRepository: ChannelRepository = ChannelRepository(application),
-    private val preferencesManager: PreferencesManager = PreferencesManager(application)
+    private val channelRepository: ChannelRepository = application.appContainer().channelRepository,
+    private val preferencesManager: PreferencesManager = application.appContainer().preferencesManager
 ) : AndroidViewModel(application) {
 
     private val interactionState = MutableStateFlow(ChannelsInteractionState())

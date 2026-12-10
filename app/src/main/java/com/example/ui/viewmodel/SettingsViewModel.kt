@@ -3,9 +3,11 @@ package com.example.ui.viewmodel
 import android.app.Activity
 import android.app.Application
 import android.util.Log
+import androidx.compose.runtime.Immutable
 import androidx.credentials.CredentialManager
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.appContainer
 import com.example.data.local.AppLanguage
 import com.example.data.local.PreferencesManager
 import com.example.data.remote.SupportTicket
@@ -33,6 +35,7 @@ sealed interface SupportTicketsUiState {
     data class Error(val message: String) : SupportTicketsUiState
 }
 
+@Immutable
 data class SettingsUiState(
     val language: AppLanguage = AppLanguage.HINDI,
     val userId: String = "",
@@ -50,7 +53,9 @@ data class SettingsUiState(
     val reportErrorMessage: String? = null,
     val isDeletingAccount: Boolean = false,
     val deleteAccountError: String? = null,
-    val snackbarMessage: String? = null
+    val snackbarMessage: String? = null,
+    val kaizenContributorNames: List<String> = emptyList(),
+    val kaizenShippedCount: Int = 0
 )
 
 private data class SettingsInteractionState(
@@ -71,9 +76,9 @@ private data class SettingsInteractionState(
 class SettingsViewModel(
     application: Application,
     private val userId: String,
-    private val userFirebaseRepository: UserFirebaseRepository = UserFirebaseRepository(application),
-    private val studioRepository: StudioRepository = StudioRepository(application),
-    private val preferencesManager: PreferencesManager = PreferencesManager(application)
+    private val userFirebaseRepository: UserFirebaseRepository = application.appContainer().userFirebaseRepository,
+    private val studioRepository: StudioRepository = application.appContainer().studioRepository,
+    private val preferencesManager: PreferencesManager = application.appContainer().preferencesManager
 ) : AndroidViewModel(application) {
 
     private val currentUser = Firebase.auth.currentUser
@@ -105,11 +110,30 @@ class SettingsViewModel(
                 initialValue = TicketsLoadResult.Loading
             )
 
+    private val kaizenSummaryFlow: StateFlow<Pair<List<String>, Int>> =
+        userFirebaseRepository.observeKaizenReviews(userId)
+            .map { reviews ->
+                val names = reviews
+                    .sortedByDescending { it.status == "implemented" }
+                    .map { it.reviewerName.trim() }
+                    .filter { it.isNotBlank() }
+                    .distinct()
+                val shipped = reviews.count { it.status == "implemented" }
+                names to shipped
+            }
+            .catch { emit(emptyList<String>() to 0) }
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5000L),
+                initialValue = emptyList<String>() to 0
+            )
+
     val uiState: StateFlow<SettingsUiState> = combine(
         preferencesManager.languageFlow,
         ticketsFlow,
+        kaizenSummaryFlow,
         interaction
-    ) { language, ticketsResult, draft ->
+    ) { language, ticketsResult, kaizenSummary, draft ->
         val ticketsState = when (ticketsResult) {
             TicketsLoadResult.Loading -> SupportTicketsUiState.Loading
             is TicketsLoadResult.Loaded -> SupportTicketsUiState.Success(ticketsResult.tickets)
@@ -134,7 +158,9 @@ class SettingsViewModel(
             reportErrorMessage = draft.reportErrorMessage,
             isDeletingAccount = draft.isDeletingAccount,
             deleteAccountError = draft.deleteAccountError,
-            snackbarMessage = draft.snackbarMessage
+            snackbarMessage = draft.snackbarMessage,
+            kaizenContributorNames = kaizenSummary.first,
+            kaizenShippedCount = kaizenSummary.second
         )
     }.stateIn(
         scope = viewModelScope,

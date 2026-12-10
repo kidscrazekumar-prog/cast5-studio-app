@@ -52,6 +52,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import com.example.data.local.ChannelUploadTaskEntity
 import com.example.data.local.UploadBatchWithTasks
 import com.example.data.local.UploadTaskStatus
@@ -80,7 +81,7 @@ fun QueueScreen(
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            item {
+            item(key = "header", contentType = "header") {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -102,7 +103,7 @@ fun QueueScreen(
             }
 
             if (batches.isEmpty()) {
-                item {
+                item(key = "empty", contentType = "empty") {
                     Card(
                         shape = MaterialTheme.shapes.large,
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
@@ -142,7 +143,11 @@ fun QueueScreen(
                     }
                 }
             } else {
-                items(batches, key = { it.batch.batchId }) { batchWithTasks ->
+                items(
+                    items = batches,
+                    key = { it.batch.batchId },
+                    contentType = { "batch" }
+                ) { batchWithTasks ->
                     BatchCard(
                         item = batchWithTasks,
                         text = text,
@@ -323,13 +328,20 @@ private fun ChannelTaskRow(
                 .padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
+            val avatarRequest = remember(context, task.channelThumbnailUrl) {
+                ImageRequest.Builder(context)
+                    .data(task.channelThumbnailUrl)
+                    .size(102, 102)
+                    .crossfade(false)
+                    .build()
+            }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 AsyncImage(
-                    model = task.channelThumbnailUrl,
+                    model = avatarRequest,
                     contentDescription = task.channelTitle,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier

@@ -31,10 +31,10 @@ fun configureAppCheck(context: Context, intent: Intent?) {
                     "$DEBUG_STORE_PREFIX$persistenceKey",
                     Context.MODE_PRIVATE
                 )
-                // Synchronous commit() ensures the debug secret is persisted before DebugAppCheckProviderFactory initializes.
+                // Asynchronous disk persist keeps memory state immediately up to date without stalling main thread.
                 prefs.edit()
                     .putString(DEBUG_SECRET_KEY, debugToken)
-                    .commit()
+                    .apply()
                 Log.d(TAG, "App Check debug secret configured successfully.")
             } else {
                 Log.w(TAG, "No debug token found in Intent extra.")

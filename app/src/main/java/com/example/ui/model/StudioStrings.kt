@@ -1,5 +1,6 @@
 package com.example.ui.model
 
+import androidx.compose.runtime.Immutable
 import com.example.data.local.AppLanguage
 
 data class YouTubeCategoryOption(
@@ -23,12 +24,14 @@ val YOUTUBE_CATEGORIES = listOf(
     YouTubeCategoryOption("25", "News & Politics", "न्यूज़ और पॉलिटिक्स")
 )
 
-class StudioText(val lang: AppLanguage) {
+@Immutable
+data class StudioText(val lang: AppLanguage) {
     private val hi = lang == AppLanguage.HINDI
 
     val appTitle get() = "Cast5 Studio"
     val tabUpload get() = if (hi) "अपलोड" else "Upload"
-    val tabChannels get() = if (hi) "चैनल (5)" else "Channels"
+    val tabDashboard get() = if (hi) "डैशबोर्ड" else "Dashboard"
+    val tabChannels get() = if (hi) "चैनल" else "Channels"
     val tabQueue get() = if (hi) "कतार" else "Queue"
     val tabCoach get() = if (hi) "AI कोच" else "AI Coach"
 
@@ -273,4 +276,71 @@ class StudioText(val lang: AppLanguage) {
     val reportReasonOther get() = if (hi) "अन्य" else "Other"
     val reportDetailsHint get() = if (hi) "अतिरिक्त विवरण (वैकल्पिक)" else "Additional details (optional)"
     val reportSubmitBtn get() = if (hi) "रिपोर्ट भेजें" else "Submit Report"
+
+    // Dashboard & Industry-Style Kaizen Improvement Hub
+    val dashboardTitle get() = if (hi) "स्टूडियो डैशबोर्ड" else "Studio Dashboard"
+    val dashboardSubtitle get() = if (hi) "लाइव चैनल आँकड़े, अपलोड प्रदर्शन और Kaizen सुधार बोर्ड" else "Live channel metrics, upload performance & Kaizen board"
+    val kpiLinkedChannels get() = if (hi) "जुड़े चैनल" else "Linked Channels"
+    val kpiCombinedSubs get() = if (hi) "कुल सब्सक्राइबर्स" else "Total Subscribers"
+    val kpiPublishedUploads get() = if (hi) "सफल अपलोड" else "Published Tasks"
+    val kpiSuccessRate get() = if (hi) "सफलता दर" else "Success Rate"
+    val kpiActiveNow get() = if (hi) "सक्रिय अपलोड" else "Active Now"
+    val kpiChannelVideos get() = if (hi) "कुल चैनल वीडियो" else "Channel Videos"
+    val channelPulseTitle get() = if (hi) "चैनल पल्स (01–05)" else "Channel Pulse (01–05)"
+    val recentBroadcastsTitle get() = if (hi) "हाल के ब्रॉडकास्ट" else "Recent Broadcasts"
+    val viewAllQueue get() = if (hi) "कतार खोलें" else "Open Queue"
+    val noBroadcastsYet get() = if (hi) "अभी कोई ब्रॉडकास्ट नहीं हुआ है — अपलोड टैब से वीडियो डालें।" else "No broadcasts yet — publish a video from Upload."
+    val dashboardNoChannels get() = if (hi) "अपने चैनल का लाइव डेटा देखने के लिए कम से कम 1 YouTube चैनल जोड़ें।" else "Link a YouTube channel to see live stats here."
+
+    val kaizenSectionTitle get() = if (hi) "Kaizen सुधार और योगदानकर्ता" else "Kaizen Continuous Improvement"
+    val kaizenSectionDesc get() = if (hi) "इंडस्ट्री-स्टाइल Kaizen: जो यूज़र या रिव्यूअर सुधार बताएगा, उसका नाम सीधे नीचे Kaizen बटन और अपडेट सूची में जुड़ेगा।" else "Industry-style Kaizen: Every reviewer who suggests an improvement gets credited by name right on the Kaizen button."
+    fun kaizenCreditsButtonLabel(contributorNames: List<String>, shippedCount: Int): String {
+        val distinct = contributorNames.map { it.trim() }.filter { it.isNotBlank() }.distinct()
+        return when {
+            distinct.isEmpty() -> if (hi) "Kaizen सुधार • अपना नाम जोड़ें" else "Kaizen Credits • Add Your Name"
+            distinct.size == 1 -> if (hi) "Kaizen योगदान • ${distinct[0]}" else "Kaizen Credits • By ${distinct[0]}"
+            else -> {
+                val head = distinct.take(2).joinToString(", ")
+                val extra = distinct.size - 2
+                val suffix = if (extra > 0) " +$extra" else ""
+                if (hi) {
+                    if (shippedCount > 0) "Kaizen अपडेट ($shippedCount) • $head$suffix"
+                    else "Kaizen योगदान • $head$suffix"
+                } else {
+                    if (shippedCount > 0) "Kaizen Updates ($shippedCount) • $head$suffix"
+                    else "Kaizen Credits • $head$suffix"
+                }
+            }
+        }
+    }
+    val kaizenSubmitBtn get() = if (hi) "Kaizen रिव्यू दें" else "Give Kaizen Review"
+    val kaizenBoardBtn get() = if (hi) "क्रेडिट बोर्ड देखें" else "Contributors"
+    val kaizenDialogTitle get() = if (hi) "नया Kaizen सुधार रिव्यू" else "Submit Kaizen Review"
+    val kaizenDialogDesc get() = if (hi) "रिव्यू सेव करते ही आपका नाम Kaizen अपडेट बटन में जुड़ जाएगा।" else "Your contributor name is added to the Kaizen Credits button as soon as you submit."
+    val kaizenNameLabel get() = if (hi) "आपका नाम (योगदानकर्ता) *" else "Your Name (Contributor) *"
+    val kaizenPillarLabel get() = if (hi) "सुधार श्रेणी (Kaizen Pillar)" else "Kaizen Pillar"
+    val kaizenIssueLabel get() = if (hi) "अभी क्या समस्या / कमी है? *" else "Current Problem / Gap *"
+    val kaizenProposalLabel get() = if (hi) "आपका Kaizen सुधार सुझाव *" else "Proposed Kaizen Improvement *"
+    val kaizenBenefitLabel get() = if (hi) "इससे क्या लाभ होगा? (वैकल्पिक)" else "Expected Benefit (Optional)"
+    val kaizenSaveBtn get() = if (hi) "रिव्यू सेव करें और नाम जोड़ें" else "Save Review & Add Name"
+    val kaizenStatusSubmitted get() = if (hi) "समीक्षा में" else "Under Review"
+    val kaizenStatusImplemented get() = if (hi) "अपडेट में लागू ✓" else "Shipped in Update ✓"
+    val kaizenMarkShippedBtn get() = if (hi) "अपडेट लागू करें" else "Mark Shipped"
+    val kaizenVersionDialogTitle get() = if (hi) "Kaizen अपडेट क्रेडिट दें" else "Ship Kaizen Update"
+    val kaizenVersionLabel get() = if (hi) "अपडेट टैग / वर्ज़न (जैसे v2.1)" else "Update Version / Note (e.g. v2.1)"
+    val kaizenContributorsTitle get() = if (hi) "Kaizen योगदानकर्ता सूची" else "Kaizen Contributors & Updates"
+    val kaizenEmptyTitle get() = if (hi) "अभी कोई Kaizen रिव्यू नहीं है" else "No Kaizen Reviews Yet"
+    val kaizenEmptyDesc get() = if (hi) "पहला सुधार सुझाव भेजें और Kaizen बटन पर अपना नाम जोड़ें।" else "Submit the first Kaizen improvement idea to add your name to the Kaizen button."
+    val kaizenSubmittedToast get() = if (hi) "Kaizen रिव्यू सेव हुआ — आपका नाम बटन में जुड़ गया है!" else "Kaizen review saved — your name is now on the Kaizen button!"
+    val kaizenShippedToast get() = if (hi) "Kaizen सुधार को अपडेट में लागू चिह्नित किया गया ✓" else "Kaizen improvement marked as shipped ✓"
+    fun kaizenByLine(name: String) = if (hi) "सुझावकर्ता: $name" else "By $name"
+    val kaizenDeleteDesc get() = if (hi) "Kaizen समीक्षा हटाएँ" else "Delete Kaizen review"
+    fun kaizenPillarLabelFor(pillar: String): String = when (pillar) {
+        "ui_ux" -> "UI / UX"
+        "upload_speed" -> if (hi) "अपलोड स्पीड" else "Upload Speed"
+        "thumbnails_seo" -> if (hi) "थंबनेल और SEO" else "Thumbnails & SEO"
+        "scheduling" -> if (hi) "शेड्यूलिंग" else "Scheduling"
+        "ai_coach" -> "AI Coach"
+        else -> if (hi) "अन्य" else "Other"
+    }
 }

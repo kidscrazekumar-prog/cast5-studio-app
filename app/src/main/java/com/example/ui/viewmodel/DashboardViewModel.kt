@@ -1,0 +1,346 @@
+package com.example.ui.viewmodel
+
+import android.app.Application
+import androidx.compose.runtime.Immutable
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.appContainer
+import com.example.data.local.AppLanguage
+import com.example.data.local.ChannelEntity
+import com.example.data.local.PreferencesManager
+import com.example.data.local.UploadBatchWithTasks
+import com.example.data.local.UploadTaskStatus
+import com.example.data.remote.KaizenReview
+import com.example.data.remote.UserFirebaseRepository
+import com.example.data.repository.StudioRepository
+import com.example.ui.model.StudioText
+import com.example.util.NetworkErrorHelper
+import com.google.firebase.Firebase
+import com.google.firebase.auth.auth
+import com.google.firebase.firestore.FirebaseFirestoreException
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+sealed interface KaizenListUiState {
+    data object Loading : KaizenListUiState
+    data class Success(val reviews: List<KaizenReview>) : KaizenListUiState
+    data class Error(val message: String) : KaizenListUiState
+}
+
+@Immutable
+data class StudioDashboardMetrics(
+    val linkedChannelCount: Int = 0,
+    val activeChannelCount: Int = 0,
+    val totalSubscribers: Long = 0L,
+    val totalChannelVideos: Long = 0L,
+    val completedTasks: Int = 0,
+    val activeTasks: Int = 0,
+    val failedTasks: Int = 0,
+    val successRatePercent: Int? = null
+)
+
+@Immutable
+data class DashboardUiState(
+    val language: AppLanguage = AppLanguage.HINDI,
+    val channels: List<ChannelEntity> = emptyList(),
+    val recentBatches: List<UploadBatchWithTasks> = emptyList(),
+    val metrics: StudioDashboardMetrics = StudioDashboardMetrics(),
+    val kaizenState: KaizenListUiState = KaizenListUiState.Loading,
+    val contributorNames: List<String> = emptyList(),
+    val shippedCount: Int = 0,
+    val kaizenFormName: String = "",
+    val kaizenFormPillar: String = "ui_ux",
+    val kaizenFormIssue: String = "",
+    val kaizenFormProposal: String = "",
+    val kaizenFormBenefit: String = "",
+    val isSubmittingKaizen: Boolean = false,
+    val kaizenFormError: String? = null,
+    val snackbarMessage: String? = null
+)
+
+private data class KaizenDraftState(
+    val reviewerName: String = "",
+    val pillar: String = "ui_ux",
+    val currentIssue: String = "",
+    val proposedImprovement: String = "",
+    val expectedBenefit: String = "",
+    val isSubmitting: Boolean = false,
+    val formError: String? = null,
+    val snackbarMessage: String? = null
+)
+
+class DashboardViewModel(
+    application: Application,
+    private val userId: String,
+    private val userFirebaseRepository: UserFirebaseRepository = application.appContainer().userFirebaseRepository,
+    private val studioRepository: StudioRepository = application.appContainer().studioRepository,
+    private val preferencesManager: PreferencesManager = application.appContainer().preferencesManager
+) : AndroidViewModel(application) {
+
+    private val initialUserName = Firebase.auth.currentUser?.displayName.orEmpty().take(60)
+    private val draftState = MutableStateFlow(
+        KaizenDraftState(reviewerName = initialUserName)
+    )
+
+    private sealed interface KaizenLoadResult {
+        data object Loading : KaizenLoadResult
+        data class Loaded(val reviews: List<KaizenReview>) : KaizenLoadResult
+        data class Failed(val error: Throwable) : KaizenLoadResult
+    }
+
+    private val kaizenLoadFlow: StateFlow<KaizenLoadResult> =
+        userFirebaseRepository.observeKaizenReviews(userId)
+            .map<List<KaizenReview>, KaizenLoadResult> { KaizenLoadResult.Loaded(it) }
+            .catch { error ->
+                val firestoreError = generateSequence(error) { it.cause }
+                    .filterIsInstance<FirebaseFirestoreException>()
+                    .firstOrNull()
+                if (firestoreError == null && error is CancellationException) throw error
+                emit(KaizenLoadResult.Failed(firestoreError ?: error))
+            }
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5000L),
+                initialValue = KaizenLoadResult.Loading
+            )
+
+    val kaizenReviewsSummaryFlow: StateFlow<Pair<List<String>, Int>> = kaizenLoadFlow
+        .map { result ->
+            if (result is KaizenLoadResult.Loaded) {
+                val shippedFirst = result.reviews
+                    .sortedByDescending { it.status == "implemented" }
+                    .map { it.reviewerName.trim() }
+                    .filter { it.isNotBlank() }
+                    .distinct()
+                val shipped = result.reviews.count { it.status == "implemented" }
+                shippedFirst to shipped
+            } else {
+                emptyList<String>() to 0
+            }
+        }
+        .distinctUntilChanged()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000L),
+            initialValue = emptyList<String>() to 0
+        )
+
+    val uiState: StateFlow<DashboardUiState> = combine(
+        preferencesManager.languageFlow.distinctUntilChanged(),
+        studioRepository.channelsFlow.distinctUntilChanged(),
+        studioRepository.batchesFlow.distinctUntilChanged(),
+        kaizenLoadFlow,
+        draftState
+    ) { language, channels, batches, kaizenResult, draft ->
+        val allTasks = batches.flatMap { it.tasks }
+        val completed = allTasks.count { it.status == UploadTaskStatus.COMPLETED.name }
+        val failed = allTasks.count { it.status == UploadTaskStatus.FAILED.name }
+        val active = allTasks.count {
+            it.status == UploadTaskStatus.QUEUED.name ||
+                it.status == UploadTaskStatus.INITIALIZING.name ||
+                it.status == UploadTaskStatus.UPLOADING.name
+        }
+        val finished = completed + failed
+        val rate = if (finished > 0) (completed * 100) / finished else null
+
+        val metrics = StudioDashboardMetrics(
+            linkedChannelCount = channels.size,
+            activeChannelCount = channels.count { it.isEnabledForUpload },
+            totalSubscribers = channels.sumOf { it.subscriberCount.toLongOrNull() ?: 0L },
+            totalChannelVideos = channels.sumOf { it.videoCount.toLongOrNull() ?: 0L },
+            completedTasks = completed,
+            activeTasks = active,
+            failedTasks = failed,
+            successRatePercent = rate
+        )
+
+        val kaizenUi = when (kaizenResult) {
+            KaizenLoadResult.Loading -> KaizenListUiState.Loading
+            is KaizenLoadResult.Loaded -> KaizenListUiState.Success(kaizenResult.reviews)
+            is KaizenLoadResult.Failed -> KaizenListUiState.Error(
+                NetworkErrorHelper.toFriendlyErrorMessage(kaizenResult.error, language)
+            )
+        }
+
+        val reviewsList = (kaizenResult as? KaizenLoadResult.Loaded)?.reviews.orEmpty()
+        val orderedNames = reviewsList
+            .sortedByDescending { it.status == "implemented" }
+            .map { it.reviewerName.trim() }
+            .filter { it.isNotBlank() }
+            .distinct()
+
+        DashboardUiState(
+            language = language,
+            channels = channels,
+            recentBatches = batches.take(4),
+            metrics = metrics,
+            kaizenState = kaizenUi,
+            contributorNames = orderedNames,
+            shippedCount = reviewsList.count { it.status == "implemented" },
+            kaizenFormName = draft.reviewerName,
+            kaizenFormPillar = draft.pillar,
+            kaizenFormIssue = draft.currentIssue,
+            kaizenFormProposal = draft.proposedImprovement,
+            kaizenFormBenefit = draft.expectedBenefit,
+            isSubmittingKaizen = draft.isSubmitting,
+            kaizenFormError = draft.formError,
+            snackbarMessage = draft.snackbarMessage
+        )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000L),
+        initialValue = DashboardUiState(kaizenFormName = initialUserName)
+    )
+
+    fun updateReviewerName(value: String) {
+        draftState.update { it.copy(reviewerName = value.take(60), formError = null) }
+    }
+
+    fun updatePillar(value: String) {
+        draftState.update { it.copy(pillar = value, formError = null) }
+    }
+
+    fun updateCurrentIssue(value: String) {
+        draftState.update { it.copy(currentIssue = value.take(300), formError = null) }
+    }
+
+    fun updateProposedImprovement(value: String) {
+        draftState.update { it.copy(proposedImprovement = value.take(600), formError = null) }
+    }
+
+    fun updateExpectedBenefit(value: String) {
+        draftState.update { it.copy(expectedBenefit = value.take(200), formError = null) }
+    }
+
+    fun clearFormError() {
+        draftState.update { it.copy(formError = null) }
+    }
+
+    fun clearSnackbar() {
+        draftState.update { it.copy(snackbarMessage = null) }
+    }
+
+    fun submitKaizenReview(onSubmitted: () -> Unit) {
+        val state = uiState.value
+        val lang = state.language
+        val hi = lang == AppLanguage.HINDI
+        val text = StudioText(lang)
+
+        if (!NetworkErrorHelper.isInternetAvailable(getApplication())) {
+            draftState.update { it.copy(formError = NetworkErrorHelper.offlineMessage(lang)) }
+            return
+        }
+
+        val cleanName = state.kaizenFormName.trim()
+        val cleanIssue = state.kaizenFormIssue.trim()
+        val cleanProposal = state.kaizenFormProposal.trim()
+        val cleanBenefit = state.kaizenFormBenefit.trim()
+
+        if (cleanName.length < 2) {
+            draftState.update {
+                it.copy(
+                    formError = if (hi) "कृपया कम से कम 2 अक्षरों का नाम दर्ज करें।"
+                    else "Please enter contributor name (min 2 characters)."
+                )
+            }
+            return
+        }
+        if (cleanIssue.length < 3) {
+            draftState.update {
+                it.copy(
+                    formError = if (hi) "कृपया मौजूदा समस्या कम से कम 3 अक्षरों में लिखें।"
+                    else "Please describe the current gap (min 3 characters)."
+                )
+            }
+            return
+        }
+        if (cleanProposal.length < 5) {
+            draftState.update {
+                it.copy(
+                    formError = if (hi) "कृपया Kaizen सुधार सुझाव कम से कम 5 अक्षरों में लिखें।"
+                    else "Please describe the Kaizen improvement (min 5 characters)."
+                )
+            }
+            return
+        }
+
+        viewModelScope.launch {
+            draftState.update { it.copy(isSubmitting = true, formError = null) }
+            val result = userFirebaseRepository.submitKaizenReview(
+                reviewerName = cleanName,
+                pillar = state.kaizenFormPillar,
+                currentIssue = cleanIssue,
+                proposedImprovement = cleanProposal,
+                expectedBenefit = cleanBenefit
+            )
+            result.fold(
+                onSuccess = {
+                    draftState.update {
+                        it.copy(
+                            isSubmitting = false,
+                            currentIssue = "",
+                            proposedImprovement = "",
+                            expectedBenefit = "",
+                            formError = null,
+                            snackbarMessage = text.kaizenSubmittedToast
+                        )
+                    }
+                    onSubmitted()
+                },
+                onFailure = { err ->
+                    draftState.update {
+                        it.copy(
+                            isSubmitting = false,
+                            formError = NetworkErrorHelper.toFriendlyErrorMessage(err, lang)
+                        )
+                    }
+                }
+            )
+        }
+    }
+
+    fun markKaizenImplemented(reviewId: String, updateVersion: String) {
+        val lang = uiState.value.language
+        val text = StudioText(lang)
+        if (!NetworkErrorHelper.isInternetAvailable(getApplication())) {
+            draftState.update { it.copy(snackbarMessage = NetworkErrorHelper.offlineMessage(lang)) }
+            return
+        }
+        viewModelScope.launch {
+            userFirebaseRepository.markKaizenImplemented(reviewId, updateVersion).fold(
+                onSuccess = {
+                    draftState.update { it.copy(snackbarMessage = text.kaizenShippedToast) }
+                },
+                onFailure = { err ->
+                    draftState.update {
+                        it.copy(snackbarMessage = NetworkErrorHelper.toFriendlyErrorMessage(err, lang))
+                    }
+                }
+            )
+        }
+    }
+
+    fun deleteKaizenReview(reviewId: String) {
+        val lang = uiState.value.language
+        if (!NetworkErrorHelper.isInternetAvailable(getApplication())) {
+            draftState.update { it.copy(snackbarMessage = NetworkErrorHelper.offlineMessage(lang)) }
+            return
+        }
+        viewModelScope.launch {
+            userFirebaseRepository.deleteKaizenReview(reviewId).onFailure { err ->
+                draftState.update {
+                    it.copy(snackbarMessage = NetworkErrorHelper.toFriendlyErrorMessage(err, lang))
+                }
+            }
+        }
+    }
+}

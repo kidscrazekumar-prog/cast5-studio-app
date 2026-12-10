@@ -1,5 +1,6 @@
 package com.example.data.local
 
+import androidx.compose.runtime.Immutable
 import androidx.room.Embedded
 import androidx.room.Entity
 import androidx.room.ForeignKey
@@ -16,6 +17,7 @@ enum class UploadTaskStatus {
     CANCELLED
 }
 
+@Immutable
 @Entity(tableName = "upload_batches")
 data class UploadBatchEntity(
     @PrimaryKey val batchId: String,
@@ -35,6 +37,7 @@ data class UploadBatchEntity(
     val createdAt: Long = System.currentTimeMillis()
 )
 
+@Immutable
 @Entity(
     tableName = "channel_upload_tasks",
     foreignKeys = [
@@ -63,6 +66,7 @@ data class ChannelUploadTaskEntity(
     val updatedAt: Long = System.currentTimeMillis()
 )
 
+@Immutable
 data class UploadBatchWithTasks(
     @Embedded val batch: UploadBatchEntity,
     @Relation(

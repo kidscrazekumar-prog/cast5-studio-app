@@ -2,9 +2,11 @@ package com.example.ui.viewmodel
 
 import android.app.Application
 import android.util.Log
+import androidx.compose.runtime.Immutable
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.ai.runWithAiFallback
+import com.example.appContainer
 import com.example.data.local.AppLanguage
 import com.example.data.local.PreferencesManager
 import com.example.data.repository.ChannelRepository
@@ -56,6 +58,7 @@ enum class CoachRole(
     )
 }
 
+@Immutable
 data class ChatMessage(
     val id: String = UUID.randomUUID().toString(),
     val isUser: Boolean,
@@ -70,6 +73,7 @@ sealed interface ChatSendState {
     data class Error(val message: String) : ChatSendState
 }
 
+@Immutable
 data class AiCoachUiState(
     val language: AppLanguage = AppLanguage.HINDI,
     val selectedRole: CoachRole = CoachRole.STRATEGIST,
@@ -88,8 +92,8 @@ private data class ChatDraft(
 
 class AiCoachViewModel @JvmOverloads constructor(
     application: Application,
-    private val channelRepository: ChannelRepository = ChannelRepository(application),
-    private val preferencesManager: PreferencesManager = PreferencesManager(application)
+    private val channelRepository: ChannelRepository = application.appContainer().channelRepository,
+    private val preferencesManager: PreferencesManager = application.appContainer().preferencesManager
 ) : AndroidViewModel(application) {
 
     private val chatHistory = mutableListOf<Content>()

@@ -7,9 +7,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -105,6 +102,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import com.example.R
 import com.example.ai.PreFlightEvaluation
 import com.example.data.local.ChannelEntity
@@ -163,7 +161,7 @@ fun UploadHubScreen(
     }
 
     val channelMap = remember(state.channels) { state.channels.associateBy { it.slotIndex } }
-    val enabledCount = state.channels.count { it.isEnabledForUpload }
+    val enabledCount = remember(state.channels) { state.channels.count { it.isEnabledForUpload } }
     var categoryExpanded by remember { mutableStateOf(false) }
 
     Box(
@@ -178,7 +176,7 @@ fun UploadHubScreen(
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             // Hero Studio Banner
-            item {
+            item(key = "hero_banner", contentType = "banner") {
                 Card(
                     shape = MaterialTheme.shapes.large,
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
@@ -189,8 +187,15 @@ fun UploadHubScreen(
                             .fillMaxWidth()
                             .height(156.dp)
                     ) {
+                        val heroRequest = remember(context) {
+                            ImageRequest.Builder(context)
+                                .data(R.drawable.img_studio_hero)
+                                .size(768, 432)
+                                .crossfade(false)
+                                .build()
+                        }
                         AsyncImage(
-                            model = R.drawable.img_studio_hero,
+                            model = heroRequest,
                             contentDescription = "Broadcast studio banner",
                             contentScale = ContentScale.Crop,
                             modifier = Modifier.fillMaxSize()
@@ -265,7 +270,7 @@ fun UploadHubScreen(
             }
 
             // Video Selector Dropzone
-            item {
+            item(key = "video_picker", contentType = "video_picker") {
                 val video = state.selectedVideo
                 Surface(
                     shape = MaterialTheme.shapes.large,
@@ -337,8 +342,9 @@ fun UploadHubScreen(
                             ) {
                                 val bmp = state.videoPreviewBitmap
                                 if (bmp != null) {
+                                    val imageBitmap = remember(bmp) { bmp.asImageBitmap() }
                                     Image(
-                                        bitmap = bmp.asImageBitmap(),
+                                        bitmap = imageBitmap,
                                         contentDescription = video.displayName,
                                         contentScale = ContentScale.Crop,
                                         modifier = Modifier.fillMaxSize()
@@ -392,9 +398,10 @@ fun UploadHubScreen(
             }
 
             // Custom Thumbnail Picker (Zero-Permission Android Photo Picker)
-            item {
+            item(key = "thumbnail_picker", contentType = "thumbnail_picker") {
                 CustomThumbnailCard(
-                    state = state,
+                    thumb = state.selectedThumbnail,
+                    thumbnailPreviewBitmap = state.thumbnailPreviewBitmap,
                     text = text,
                     onPickThumbnail = {
                         thumbnailPickerLauncher.launch(
@@ -405,8 +412,8 @@ fun UploadHubScreen(
                 )
             }
 
-            // Shared Metadata Form
-            item {
+            // Shared Metadata Text Fields Card (split from controls for faster LazyColumn scroll frames)
+            item(key = "metadata_text_fields", contentType = "metadata_fields") {
                 Card(
                     shape = MaterialTheme.shapes.large,
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
@@ -480,7 +487,23 @@ fun UploadHubScreen(
                             ),
                             testTag = "video_tags_input"
                         )
+                    }
+                }
+            }
 
+            // Visibility, Schedule, Category & Made-for-Kids Card
+            item(key = "metadata_visibility_settings", contentType = "metadata_controls") {
+                Card(
+                    shape = MaterialTheme.shapes.large,
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
                         Text(
                             text = text.labelPrivacy,
                             style = MaterialTheme.typography.labelLarge,
@@ -513,9 +536,11 @@ fun UploadHubScreen(
                         }
 
                         AnimatedVisibility(visible = state.privacyStatus == "scheduled") {
+                            val defaultScheduledMs = remember(state.scheduledAtEpochMs) {
+                                state.scheduledAtEpochMs ?: (System.currentTimeMillis() + 2 * 60 * 60 * 1000L)
+                            }
                             SchedulePickerPanel(
-                                scheduledAtEpochMs = state.scheduledAtEpochMs
-                                    ?: (System.currentTimeMillis() + 2 * 60 * 60 * 1000L),
+                                scheduledAtEpochMs = defaultScheduledMs,
                                 text = text,
                                 onScheduledAtChange = onScheduledAtChange
                             )
@@ -576,7 +601,7 @@ fun UploadHubScreen(
             }
 
             // AI Pre-Flight Score, Yes/No Readiness & Channel Fit Ranking
-            item {
+            item(key = "ai_preflight", contentType = "ai_preflight") {
                 AiPreFlightScorerCard(
                     preFlightState = state.preFlightState,
                     text = text,
@@ -587,7 +612,7 @@ fun UploadHubScreen(
             }
 
             // 5-Channel Auto Target Selector
-            item {
+            item(key = "target_channels", contentType = "target_channels") {
                 Card(
                     shape = MaterialTheme.shapes.large,
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
@@ -651,7 +676,7 @@ fun UploadHubScreen(
             }
 
             // Broadcast CTA Button
-            item {
+            item(key = "broadcast_cta", contentType = "cta_button") {
                 Button(
                     onClick = {
                         if (enabledCount == 0) {
@@ -705,12 +730,12 @@ fun UploadHubScreen(
 
 @Composable
 private fun CustomThumbnailCard(
-    state: StudioUiState,
+    thumb: com.example.data.repository.PickedThumbnailMeta?,
+    thumbnailPreviewBitmap: android.graphics.Bitmap?,
     text: StudioText,
     onPickThumbnail: () -> Unit,
     onClearThumbnail: () -> Unit
 ) {
-    val thumb = state.selectedThumbnail
     Card(
         shape = MaterialTheme.shapes.large,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
@@ -794,17 +819,26 @@ private fun CustomThumbnailCard(
                             .background(MaterialTheme.colorScheme.surfaceContainerHigh),
                         contentAlignment = Alignment.Center
                     ) {
-                        val bmp = state.thumbnailPreviewBitmap
+                        val bmp = thumbnailPreviewBitmap
                         if (bmp != null) {
+                            val imageBitmap = remember(bmp) { bmp.asImageBitmap() }
                             Image(
-                                bitmap = bmp.asImageBitmap(),
+                                bitmap = imageBitmap,
                                 contentDescription = thumb.displayName,
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier.fillMaxSize()
                             )
                         } else {
+                            val context = LocalContext.current
+                            val thumbRequest = remember(thumb.uri) {
+                                ImageRequest.Builder(context)
+                                    .data(thumb.uri)
+                                    .size(360, 204)
+                                    .crossfade(false)
+                                    .build()
+                            }
                             AsyncImage(
-                                model = thumb.uri,
+                                model = thumbRequest,
                                 contentDescription = thumb.displayName,
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier.fillMaxSize()
@@ -953,7 +987,6 @@ private fun AdaptiveExpandingTextField(
         keyboardActions = keyboardActions,
         modifier = Modifier
             .fillMaxWidth()
-            .animateContentSize(animationSpec = spring(stiffness = Spring.StiffnessMediumLow))
             .testTag(testTag)
     )
 }
@@ -993,8 +1026,16 @@ private fun TargetChannelRow(
             }
 
             if (channel != null) {
+                val context = LocalContext.current
+                val avatarReq = remember(channel.thumbnailUrl) {
+                    ImageRequest.Builder(context)
+                        .data(channel.thumbnailUrl)
+                        .size(108, 108)
+                        .crossfade(false)
+                        .build()
+                }
                 AsyncImage(
-                    model = channel.thumbnailUrl,
+                    model = avatarReq,
                     contentDescription = channel.channelTitle,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier

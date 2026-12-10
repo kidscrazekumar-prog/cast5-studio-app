@@ -33,11 +33,14 @@ import kotlinx.coroutines.withContext
 
 class UserFirebaseRepository(
     private val context: Context,
-    private val db: FirebaseFirestore = FirebaseFirestore.getInstance(
-        context.applicationContext.getString(R.string.firestore_database_id)
-    )
+    private val dbOverride: FirebaseFirestore? = null
 ) {
-    private val auth = Firebase.auth
+    private val db: FirebaseFirestore by lazy {
+        dbOverride ?: FirebaseFirestore.getInstance(
+            context.applicationContext.getString(R.string.firestore_database_id)
+        )
+    }
+    private val auth by lazy { Firebase.auth }
 
     private fun requireUserId(): String {
         return auth.currentUser?.uid?.takeIf { it.isNotBlank() }
@@ -200,6 +203,131 @@ class UserFirebaseRepository(
         }
     }
 
+    fun observeKaizenReviews(userId: String): Flow<List<KaizenReview>> = flow {
+        val uid = requireUserId()
+        require(uid == userId) { "Authenticated user mismatch." }
+        val path = "users/$uid/kaizen_reviews"
+        emitAll(
+            db.collection("users").document(uid).collection("kaizen_reviews")
+                .orderBy("createdAt", Query.Direction.DESCENDING)
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(
+                        KaizenReview::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    )
+                }
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    val toLog = firestoreError ?: (error as? Exception)
+                    if (toLog != null && auth.currentUser?.uid == uid) {
+                        handleFirestoreError(toLog, OperationType.LIST, path)
+                    }
+                    throw error
+                }
+        )
+    }
+
+    suspend fun submitKaizenReview(
+        reviewerName: String,
+        pillar: String,
+        currentIssue: String,
+        proposedImprovement: String,
+        expectedBenefit: String
+    ): Result<Unit> {
+        var path = "users/${auth.currentUser?.uid ?: "unauthenticated"}/kaizen_reviews"
+        return try {
+            val uid = requireUserId()
+            val cleanName = reviewerName.trim().take(60)
+            val cleanPillar = pillar.takeIf {
+                it in setOf("ui_ux", "upload_speed", "thumbnails_seo", "scheduling", "ai_coach", "other")
+            } ?: "ui_ux"
+            val cleanIssue = currentIssue.trim().take(300)
+            val cleanImprovement = proposedImprovement.trim().take(600)
+            val cleanBenefit = expectedBenefit.trim().take(200)
+
+            require(cleanName.length >= 2) { "Contributor name must be at least 2 characters." }
+            require(cleanIssue.length >= 3) { "Please describe the current issue (min 3 characters)." }
+            require(cleanImprovement.length >= 5) { "Please describe the Kaizen improvement (min 5 characters)." }
+
+            val docRef = db.collection("users").document(uid)
+                .collection("kaizen_reviews")
+                .document()
+            path = docRef.path
+
+            val payload = mapOf(
+                "userId" to uid,
+                "reviewerName" to cleanName,
+                "pillar" to cleanPillar,
+                "currentIssue" to cleanIssue,
+                "proposedImprovement" to cleanImprovement,
+                "expectedBenefit" to cleanBenefit,
+                "status" to "submitted",
+                "updateVersion" to "",
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            docRef.set(payload).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun markKaizenImplemented(
+        reviewId: String,
+        updateVersion: String
+    ): Result<Unit> {
+        var path = "users/${auth.currentUser?.uid ?: "unauthenticated"}/kaizen_reviews/$reviewId"
+        return try {
+            val uid = requireUserId()
+            require(reviewId.isNotBlank()) { "Missing Kaizen review ID." }
+            val cleanVersion = updateVersion.trim().ifBlank { "Shipped ✓" }.take(32)
+            val docRef = db.collection("users").document(uid)
+                .collection("kaizen_reviews")
+                .document(reviewId)
+            path = docRef.path
+            docRef.update(
+                mapOf(
+                    "status" to "implemented",
+                    "updateVersion" to cleanVersion,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteKaizenReview(reviewId: String): Result<Unit> {
+        var path = "users/${auth.currentUser?.uid ?: "unauthenticated"}/kaizen_reviews/$reviewId"
+        return try {
+            val uid = requireUserId()
+            require(reviewId.isNotBlank()) { "Missing Kaizen review ID." }
+            val docRef = db.collection("users").document(uid)
+                .collection("kaizen_reviews")
+                .document(reviewId)
+            path = docRef.path
+            docRef.delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, path)
+            Result.failure(e)
+        }
+    }
+
     fun needsRecentReauthentication(): Boolean {
         val lastSignIn = auth.currentUser?.metadata?.lastSignInTimestamp ?: return false
         return (System.currentTimeMillis() - lastSignIn) > 4 * 60_000L
@@ -247,7 +375,7 @@ class UserFirebaseRepository(
             withContext(NonCancellable) {
                 // 1. Delete user's subcollections in Firestore strictly under users/{uid}
                 val userDoc = db.collection("users").document(uid)
-                val subcollections = listOf("support_tickets", "ai_reports")
+                val subcollections = listOf("support_tickets", "ai_reports", "kaizen_reviews")
                 for (sub in subcollections) {
                     currentPath = "users/$uid/$sub"
                     val docs = userDoc.collection(sub).get().await()

@@ -3,6 +3,7 @@ package com.example.data.repository
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import androidx.compose.runtime.Immutable
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.provider.OpenableColumns
@@ -30,6 +31,7 @@ import java.io.File
 import java.io.FileOutputStream
 import java.util.UUID
 
+@Immutable
 data class PickedVideoMeta(
     val uri: Uri,
     val displayName: String,
@@ -38,19 +40,22 @@ data class PickedVideoMeta(
     val durationMs: Long
 )
 
+@Immutable
 data class PickedThumbnailMeta(
     val uri: Uri,
     val displayName: String,
     val sizeBytes: Long
 )
 
-class StudioRepository(private val context: Context) {
-    private val db = AppDatabase.getInstance(context)
+class StudioRepository(
+    private val context: Context,
+    private val db: AppDatabase = AppDatabase.getInstance(context),
+    private val prefs: PreferencesManager = PreferencesManager(context),
+    private val channelRepository: ChannelRepository = ChannelRepository(context, db.channelDao())
+) {
     private val channelDao = db.channelDao()
     private val uploadDao = db.uploadDao()
-    private val prefs = PreferencesManager(context)
-    private val workManager = WorkManager.getInstance(context)
-    private val channelRepository = ChannelRepository(context, channelDao)
+    private val workManager: WorkManager by lazy { WorkManager.getInstance(context) }
 
     val channelsFlow: Flow<List<ChannelEntity>> = channelDao.observeAllChannels()
     val batchesFlow: Flow<List<UploadBatchWithTasks>> = uploadDao.observeBatchesWithTasks()

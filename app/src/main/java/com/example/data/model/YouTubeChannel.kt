@@ -1,5 +1,8 @@
 package com.example.data.model
 
+import androidx.compose.runtime.Immutable
+
+@Immutable
 data class YouTubeChannel(
     val slotIndex: Int,
     val channelId: String,

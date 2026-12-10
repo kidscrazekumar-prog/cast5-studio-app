@@ -1,6 +1,7 @@
 package com.example.ai
 
 import android.util.Log
+import androidx.compose.runtime.Immutable
 import com.example.data.local.AppLanguage
 import com.example.data.model.YouTubeChannel
 import com.google.firebase.Firebase
@@ -75,6 +76,7 @@ suspend fun <T> runWithAiFallback(
     return withTimeout(FALLBACK_TIMEOUT_MS) { block(fallback) }
 }
 
+@Immutable
 data class RankedChannelFit(
     val slotIndex: Int,
     val channelTitle: String,
@@ -83,6 +85,7 @@ data class RankedChannelFit(
     val reason: String
 )
 
+@Immutable
 data class PreFlightEvaluation(
     val overallScore: Int,
     val hookScore: Int,

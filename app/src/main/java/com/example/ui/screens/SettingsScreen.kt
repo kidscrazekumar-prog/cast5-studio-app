@@ -32,12 +32,15 @@ import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Gavel
 import androidx.compose.material.icons.filled.PrivacyTip
 import androidx.compose.material.icons.filled.SupportAgent
+import androidx.compose.material.icons.filled.TipsAndUpdates
+import androidx.compose.material.icons.filled.WorkspacePremium
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -82,6 +85,9 @@ fun SettingsScreen(
     onDeleteAccount: (Activity?, CredentialManager) -> Unit,
     onClearDeleteError: () -> Unit,
     onSignOut: () -> Unit,
+    kaizenContributorNames: List<String> = emptyList(),
+    kaizenShippedCount: Int = 0,
+    onOpenKaizen: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -112,7 +118,7 @@ fun SettingsScreen(
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             // Top Settings Header with Back
-            item {
+            item(key = "header", contentType = "header") {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -136,7 +142,7 @@ fun SettingsScreen(
             }
 
             // Account & Preferences Card
-            item {
+            item(key = "account", contentType = "account") {
                 Card(
                     shape = MaterialTheme.shapes.large,
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
@@ -201,7 +207,7 @@ fun SettingsScreen(
                             ) {
                                 Text(if (state.language == AppLanguage.HINDI) "English (EN)" else "हिन्दी (HI)")
                             }
-                            OutlinedButton(
+                            FilledTonalButton(
                                 onClick = onSignOut,
                                 modifier = Modifier
                                     .weight(1f)
@@ -214,15 +220,74 @@ fun SettingsScreen(
                                     modifier = Modifier.size(18.dp)
                                 )
                                 Spacer(Modifier.width(6.dp))
-                                Text(text.signOutLabel)
+                                Text(text.signOutLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
                     }
                 }
             }
 
+            // Kaizen Continuous Improvement & Contributors Button
+            item(key = "kaizen", contentType = "kaizen") {
+                Card(
+                    shape = MaterialTheme.shapes.large,
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.TipsAndUpdates,
+                                contentDescription = text.kaizenSectionTitle,
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                            Text(text = text.kaizenSectionTitle, style = MaterialTheme.typography.titleMedium)
+                        }
+                        Text(
+                            text = text.kaizenSectionDesc,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Button(
+                            onClick = onOpenKaizen,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("settings_kaizen_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.WorkspacePremium,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = text.kaizenCreditsButtonLabel(
+                                    contributorNames = kaizenContributorNames,
+                                    shippedCount = kaizenShippedCount
+                                ),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            }
+
             // Help & FAQ Section
-            item {
+            item(key = "faq", contentType = "faq") {
                 Card(
                     shape = MaterialTheme.shapes.large,
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
@@ -261,7 +326,7 @@ fun SettingsScreen(
             }
 
             // Contact Support Form (Firebase Firestore)
-            item {
+            item(key = "support", contentType = "support") {
                 Card(
                     shape = MaterialTheme.shapes.large,
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
@@ -492,7 +557,7 @@ fun SettingsScreen(
             }
 
             // Legal: Privacy Policy & Terms and Conditions
-            item {
+            item(key = "legal", contentType = "legal") {
                 Card(
                     shape = MaterialTheme.shapes.large,
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
@@ -537,7 +602,7 @@ fun SettingsScreen(
             }
 
             // Danger Zone: Delete Account
-            item {
+            item(key = "danger_zone", contentType = "danger_zone") {
                 Card(
                     shape = MaterialTheme.shapes.large,
                     colors = CardDefaults.cardColors(

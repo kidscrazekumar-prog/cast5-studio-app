@@ -3,7 +3,6 @@ package com.example.ui.screens
 import android.app.Activity
 import android.content.Context
 import android.util.Log
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -46,7 +45,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.credentials.ClearCredentialStateRequest
@@ -54,6 +52,8 @@ import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import com.example.R
 import com.example.data.local.AppLanguage
 import com.example.ui.model.StudioText
@@ -143,8 +143,12 @@ fun AuthScreen(
                         .fillMaxWidth()
                         .height(180.dp)
                 ) {
-                    Image(
-                        painter = painterResource(id = R.drawable.img_studio_hero),
+                    AsyncImage(
+                        model = ImageRequest.Builder(context)
+                            .data(R.drawable.img_studio_hero)
+                            .size(768, 432)
+                            .crossfade(false)
+                            .build(),
                         contentDescription = text.appTitle,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize()

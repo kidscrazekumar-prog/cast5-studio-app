@@ -7,10 +7,12 @@ import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Build
 import android.util.Log
+import androidx.compose.runtime.Immutable
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.ai.PreFlightDecisionService
 import com.example.ai.PreFlightEvaluation
+import com.example.appContainer
 import com.example.data.local.AppLanguage
 import com.example.data.local.ChannelEntity
 import com.example.data.local.UploadBatchWithTasks
@@ -41,6 +43,7 @@ sealed interface PreFlightUiState {
     data class Error(val message: String) : PreFlightUiState
 }
 
+@Immutable
 data class StudioUiState(
     val language: AppLanguage = AppLanguage.HINDI,
     val channels: List<ChannelEntity> = emptyList(),
@@ -59,6 +62,8 @@ data class StudioUiState(
     val connectingSlot: Int? = null,
     val isVerifyingConnection: Boolean = false,
     val connectError: String? = null,
+    val isSubmittingReport: Boolean = false,
+    val reportErrorMessage: String? = null,
     val snackbarMessage: String? = null,
     val preFlightState: PreFlightUiState = PreFlightUiState.Idle
 )
@@ -79,13 +84,17 @@ private data class FormDraftState(
     val connectingSlot: Int? = null,
     val isVerifyingConnection: Boolean = false,
     val connectError: String? = null,
+    val isSubmittingReport: Boolean = false,
+    val reportErrorMessage: String? = null,
     val snackbarMessage: String? = null,
     val preFlightState: PreFlightUiState = PreFlightUiState.Idle
 )
 
 class StudioViewModel(application: Application) : AndroidViewModel(application) {
-    private val repository = StudioRepository(application)
-    private val preFlightService = PreFlightDecisionService()
+    private val container = application.appContainer()
+    private val repository: StudioRepository = container.studioRepository
+    private val userFirebaseRepository by lazy { container.userFirebaseRepository }
+    private val preFlightService by lazy { PreFlightDecisionService() }
     private val draftState = MutableStateFlow(FormDraftState())
 
     val languageFlow: StateFlow<AppLanguage> = repository.languageFlow
@@ -153,6 +162,8 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             connectingSlot = draft.connectingSlot,
             isVerifyingConnection = draft.isVerifyingConnection,
             connectError = draft.connectError,
+            isSubmittingReport = draft.isSubmittingReport,
+            reportErrorMessage = draft.reportErrorMessage,
             snackbarMessage = draft.snackbarMessage,
             preFlightState = draft.preFlightState
         )
@@ -495,6 +506,152 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                     current.privacyStatus
                 },
                 snackbarMessage = text.aiSuggestionsAppliedMsg
+            )
+        }
+    }
+
+    fun toggleChannelUpload(slotIndex: Int, enabled: Boolean) {
+        viewModelScope.launch {
+            repository.setChannelEnabled(slotIndex, enabled)
+        }
+    }
+
+    fun openConnectSlot(slotIndex: Int) {
+        draftState.update {
+            it.copy(
+                connectingSlot = slotIndex,
+                connectError = null,
+                isVerifyingConnection = false
+            )
+        }
+    }
+
+    fun closeConnectSlot() {
+        draftState.update {
+            it.copy(
+                connectingSlot = null,
+                connectError = null,
+                isVerifyingConnection = false
+            )
+        }
+    }
+
+    fun setVerifyingConnection(verifying: Boolean) {
+        draftState.update {
+            it.copy(
+                isVerifyingConnection = verifying,
+                connectError = if (verifying) null else it.connectError
+            )
+        }
+    }
+
+    fun setConnectError(message: String) {
+        draftState.update {
+            it.copy(
+                isVerifyingConnection = false,
+                connectError = message
+            )
+        }
+    }
+
+    fun linkChannelWithToken(
+        slotIndex: Int,
+        accountEmail: String,
+        accessToken: String,
+        connectionMethod: String
+    ) {
+        val lang = uiState.value.language
+        val text = StudioText(lang)
+        if (accessToken.isBlank()) {
+            setConnectError("Access token cannot be empty.")
+            return
+        }
+        if (!NetworkErrorHelper.isInternetAvailable(getApplication())) {
+            setConnectError(NetworkErrorHelper.offlineMessage(lang))
+            return
+        }
+        viewModelScope.launch {
+            draftState.update { it.copy(isVerifyingConnection = true, connectError = null) }
+            repository.linkChannelWithToken(
+                slotIndex = slotIndex,
+                accountEmail = accountEmail,
+                accessToken = accessToken,
+                connectionMethod = connectionMethod
+            ).fold(
+                onSuccess = { channel ->
+                    draftState.update {
+                        it.copy(
+                            isVerifyingConnection = false,
+                            connectingSlot = null,
+                            connectError = null,
+                            snackbarMessage = text.msgChannelLinked(channel.title)
+                        )
+                    }
+                },
+                onFailure = { err ->
+                    draftState.update {
+                        it.copy(
+                            isVerifyingConnection = false,
+                            connectError = NetworkErrorHelper.toFriendlyErrorMessage(err, lang)
+                        )
+                    }
+                }
+            )
+        }
+    }
+
+    fun clearReportError() {
+        draftState.update { it.copy(reportErrorMessage = null) }
+    }
+
+    fun submitAiReport(
+        source: String,
+        reason: String,
+        contentExcerpt: String,
+        details: String,
+        onReported: () -> Unit
+    ) {
+        val lang = uiState.value.language
+        val hi = lang == AppLanguage.HINDI
+        if (!NetworkErrorHelper.isInternetAvailable(getApplication())) {
+            draftState.update {
+                it.copy(reportErrorMessage = NetworkErrorHelper.offlineMessage(lang))
+            }
+            return
+        }
+
+        viewModelScope.launch {
+            draftState.update { it.copy(isSubmittingReport = true, reportErrorMessage = null) }
+            val result = userFirebaseRepository.submitAiReport(
+                source = source,
+                reason = reason,
+                contentExcerpt = contentExcerpt,
+                details = details
+            )
+            result.fold(
+                onSuccess = {
+                    val msg = if (hi) {
+                        "रिपोर्ट सहेजी गई — आपके फ़ीडबैक के लिए धन्यवाद।"
+                    } else {
+                        "Report saved — thank you for flagging this response."
+                    }
+                    draftState.update {
+                        it.copy(
+                            isSubmittingReport = false,
+                            reportErrorMessage = null,
+                            snackbarMessage = msg
+                        )
+                    }
+                    onReported()
+                },
+                onFailure = { err ->
+                    draftState.update {
+                        it.copy(
+                            isSubmittingReport = false,
+                            reportErrorMessage = NetworkErrorHelper.toFriendlyErrorMessage(err, lang)
+                        )
+                    }
+                }
             )
         }
     }

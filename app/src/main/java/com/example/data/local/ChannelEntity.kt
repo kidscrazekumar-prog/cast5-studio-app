@@ -1,9 +1,11 @@
 package com.example.data.local
 
+import androidx.compose.runtime.Immutable
 import androidx.room.Entity
 import androidx.room.PrimaryKey
 import com.example.data.model.YouTubeChannel
 
+@Immutable
 @Entity(tableName = "channels")
 data class ChannelEntity(
     @PrimaryKey val slotIndex: Int, // 1..5

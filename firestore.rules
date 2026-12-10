@@ -56,6 +56,19 @@ service cloud.firestore {
              data.createdAt is timestamp && data.createdAt <= request.time;
     }
 
+    function isValidKaizenReview(data, userId) {
+      return data.userId is string && data.userId == userId && data.userId.size() <= 128 &&
+             data.reviewerName is string && data.reviewerName.size() >= 2 && data.reviewerName.size() <= 60 &&
+             data.pillar in ['ui_ux', 'upload_speed', 'thumbnails_seo', 'scheduling', 'ai_coach', 'other'] &&
+             data.currentIssue is string && data.currentIssue.size() >= 3 && data.currentIssue.size() <= 300 &&
+             data.proposedImprovement is string && data.proposedImprovement.size() >= 5 && data.proposedImprovement.size() <= 600 &&
+             data.expectedBenefit is string && data.expectedBenefit.size() <= 200 &&
+             data.status in ['submitted', 'implemented'] &&
+             data.updateVersion is string && data.updateVersion.size() <= 32 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
     match /users/{userId} {
       allow get: if isOwner(userId) && isValidId(userId);
       allow list: if false;
@@ -103,6 +116,32 @@ service cloud.firestore {
 
         allow update: if false;
         allow delete: if isOwner(userId) && isValidId(userId) && isValidId(reportId);
+      }
+
+      match /kaizen_reviews/{reviewId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(reviewId);
+        allow list: if isOwner(userId) && isValidId(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(userId) &&
+                         isValidId(reviewId) &&
+                         incoming().keys().hasAll(['userId', 'reviewerName', 'pillar', 'currentIssue', 'proposedImprovement', 'expectedBenefit', 'status', 'updateVersion', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'reviewerName', 'pillar', 'currentIssue', 'proposedImprovement', 'expectedBenefit', 'status', 'updateVersion', 'createdAt', 'updatedAt']) &&
+                         incoming().status == 'submitted' &&
+                         incoming().updateVersion == '' &&
+                         isValidKaizenReview(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(userId) &&
+                         isValidId(reviewId) &&
+                         isValidKaizenReview(incoming(), userId) &&
+                         existing().status == 'submitted' &&
+                         incoming().status == 'implemented' &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updateVersion', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(reviewId);
       }
     }
   }
