@@ -59,9 +59,14 @@ jobs:
           chmod +x gradlew
           ./gradlew :app:assembleDebug --no-daemon
 
+      - name: Rename APK to app name
+        run: |
+          mkdir -p app/build/outputs/apk/named
+          cp app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/named/Cast5-Studio.apk
+
       - name: Upload APK artifact
         uses: actions/upload-artifact@v7
         with:
-          name: Cast5-Studio-APK
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: Cast5-Studio
+          path: app/build/outputs/apk/named/Cast5-Studio.apk
           if-no-files-found: error
