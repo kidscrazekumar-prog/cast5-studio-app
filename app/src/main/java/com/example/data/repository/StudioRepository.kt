@@ -3,10 +3,10 @@ package com.example.data.repository
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import androidx.compose.runtime.Immutable
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.provider.OpenableColumns
+import androidx.compose.runtime.Immutable
 import androidx.work.Constraints
 import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
@@ -18,13 +18,19 @@ import com.example.data.local.AppDatabase
 import com.example.data.local.AppLanguage
 import com.example.data.local.ChannelEntity
 import com.example.data.local.ChannelUploadTaskEntity
+import com.example.data.local.MetadataTemplateEntity
 import com.example.data.local.PreferencesManager
+import com.example.data.local.SavedDraft
+import com.example.data.local.ThumbnailUploadStatus
 import com.example.data.local.UploadBatchEntity
 import com.example.data.local.UploadBatchWithTasks
 import com.example.data.local.UploadTaskStatus
+import com.example.data.model.YouTubeChannel
+import com.example.util.UploadMetadataBuilder
 import com.example.worker.MultiChannelUploadWorker
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -37,15 +43,34 @@ data class PickedVideoMeta(
     val displayName: String,
     val sizeBytes: Long,
     val mimeType: String,
-    val durationMs: Long
-)
+    val durationMs: Long,
+    val width: Int = 0,
+    val height: Int = 0
+) {
+    val isPortraitOrSquare: Boolean
+        get() = UploadMetadataBuilder.isPortraitOrSquare(width, height)
+
+    val isAutoShortEligible: Boolean
+        get() = UploadMetadataBuilder.isAutoShortEligible(width, height, durationMs)
+
+    val exceedsShortDuration: Boolean
+        get() = durationMs > 180_000L
+}
 
 @Immutable
 data class PickedThumbnailMeta(
     val uri: Uri,
     val displayName: String,
-    val sizeBytes: Long
-)
+    val sizeBytes: Long,
+    val width: Int = 0,
+    val height: Int = 0
+) {
+    val isOverTwoMb: Boolean
+        get() = sizeBytes > 2L * 1024L * 1024L
+
+    val isApproximately16By9: Boolean
+        get() = UploadMetadataBuilder.isApproximately16By9(width, height)
+}
 
 class StudioRepository(
     private val context: Context,
@@ -55,16 +80,51 @@ class StudioRepository(
 ) {
     private val channelDao = db.channelDao()
     private val uploadDao = db.uploadDao()
+    private val templateDao = db.metadataTemplateDao()
     private val workManager: WorkManager by lazy { WorkManager.getInstance(context) }
 
     val channelsFlow: Flow<List<ChannelEntity>> = channelDao.observeAllChannels()
     val batchesFlow: Flow<List<UploadBatchWithTasks>> = uploadDao.observeBatchesWithTasks()
+    val templatesFlow: Flow<List<MetadataTemplateEntity>> = templateDao.observeAllTemplates()
     val languageFlow: Flow<AppLanguage> = prefs.languageFlow
     val defaultPrivacyFlow: Flow<String> = prefs.defaultPrivacyFlow
+    val wifiOnlyUploadFlow: Flow<Boolean> = prefs.wifiOnlyUploadFlow
 
     suspend fun setLanguage(language: AppLanguage) = prefs.setLanguage(language)
 
     suspend fun setDefaultPrivacy(privacy: String) = prefs.setDefaultPrivacy(privacy)
+
+    suspend fun setWifiOnlyUpload(wifiOnly: Boolean) = prefs.setWifiOnlyUpload(wifiOnly)
+
+    suspend fun readSavedDraft(): SavedDraft = prefs.readSavedDraft()
+
+    suspend fun saveDraft(draft: SavedDraft) = prefs.saveDraft(draft)
+
+    suspend fun clearDraft() = prefs.clearDraft()
+
+    suspend fun saveMetadataTemplate(
+        name: String,
+        titlePrefix: String,
+        descriptionTemplate: String,
+        tagsCsv: String,
+        categoryId: String,
+        isShort: Boolean
+    ) = withContext(Dispatchers.IO) {
+        val template = MetadataTemplateEntity(
+            id = UUID.randomUUID().toString(),
+            name = name.trim().take(60),
+            titlePrefix = titlePrefix.trim().take(100),
+            descriptionTemplate = descriptionTemplate.trim().take(5000),
+            tagsCsv = tagsCsv.trim().take(500),
+            categoryId = categoryId,
+            isShort = isShort
+        )
+        templateDao.insertTemplate(template)
+    }
+
+    suspend fun deleteMetadataTemplate(id: String) = withContext(Dispatchers.IO) {
+        templateDao.deleteTemplateById(id)
+    }
 
     suspend fun linkChannelWithToken(
         slotIndex: Int,
@@ -76,6 +136,9 @@ class StudioRepository(
     suspend fun setChannelEnabled(slotIndex: Int, enabled: Boolean) {
         channelRepository.setChannelEnabled(slotIndex, enabled)
     }
+
+    suspend fun verifyAndRefreshTokens(slotIndices: List<Int>): List<YouTubeChannel> =
+        channelRepository.verifyAndRefreshTokens(slotIndices)
 
     suspend fun removeChannel(slotIndex: Int) {
         channelRepository.disconnectChannel(slotIndex)
@@ -101,19 +164,39 @@ class StudioRepository(
                 }
             val mime = cr.getType(uri) ?: "video/mp4"
             var durationMs = 0L
+            var videoWidth = 0
+            var videoHeight = 0
             runCatching {
                 val retriever = MediaMetadataRetriever()
-                retriever.setDataSource(context, uri)
-                durationMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
-                    ?.toLongOrNull() ?: 0L
-                retriever.release()
+                try {
+                    retriever.setDataSource(context, uri)
+                    durationMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
+                        ?.toLongOrNull() ?: 0L
+                    val rawW = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)
+                        ?.toIntOrNull() ?: 0
+                    val rawH = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)
+                        ?.toIntOrNull() ?: 0
+                    val rotation = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)
+                        ?.toIntOrNull() ?: 0
+                    if (rotation == 90 || rotation == 270) {
+                        videoWidth = rawH
+                        videoHeight = rawW
+                    } else {
+                        videoWidth = rawW
+                        videoHeight = rawH
+                    }
+                } finally {
+                    runCatching { retriever.release() }
+                }
             }
             PickedVideoMeta(
                 uri = uri,
                 displayName = name,
                 sizeBytes = size,
                 mimeType = mime,
-                durationMs = durationMs
+                durationMs = durationMs,
+                width = videoWidth,
+                height = videoHeight
             )
         }
     }
@@ -136,7 +219,20 @@ class StudioRepository(
                         }
                     }
                 }
-            PickedThumbnailMeta(uri = uri, displayName = name, sizeBytes = size)
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            cr.openInputStream(uri)?.use { input ->
+                BitmapFactory.decodeStream(input, null, bounds)
+            } ?: error("Unable to read selected thumbnail file.")
+            require(bounds.outWidth > 0 && bounds.outHeight > 0) {
+                "Selected file is not a valid JPG or PNG image."
+            }
+            PickedThumbnailMeta(
+                uri = uri,
+                displayName = name,
+                sizeBytes = size,
+                width = bounds.outWidth,
+                height = bounds.outHeight
+            )
         }
     }
 
@@ -150,7 +246,8 @@ class StudioRepository(
         categoryId: String,
         madeForKids: Boolean,
         targetSlotIndices: List<Int>,
-        publishAtEpochMs: Long? = null
+        publishAtEpochMs: Long? = null,
+        isShort: Boolean = false
     ): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
             val allChannels = channelDao.getAllChannelsOnce()
@@ -193,7 +290,8 @@ class StudioRepository(
                 categoryId = categoryId,
                 madeForKids = madeForKids,
                 publishAtEpochMs = publishAtEpochMs,
-                thumbnailLocalPath = stagedThumbFile?.absolutePath
+                thumbnailLocalPath = stagedThumbFile?.absolutePath,
+                isShort = isShort
             )
 
             val tasks = selectedChannels.map { channel ->
@@ -207,14 +305,21 @@ class StudioRepository(
                     status = UploadTaskStatus.QUEUED.name,
                     progressPercent = 0,
                     uploadedBytes = 0L,
-                    totalBytes = actualSize
+                    totalBytes = actualSize,
+                    thumbnailStatus = ThumbnailUploadStatus.NONE.name
                 )
             }
 
             uploadDao.insertBatch(batch)
             uploadDao.insertTasks(tasks)
 
-            enqueueUploadWorker(batchId = batchId, onlyTaskId = null)
+            val wifiOnly = prefs.wifiOnlyUploadFlow.first()
+            enqueueUploadWorker(
+                batchId = batchId,
+                onlyTaskId = null,
+                thumbnailOnly = false,
+                wifiOnly = wifiOnly
+            )
             batchId
         }
     }
@@ -277,9 +382,47 @@ class StudioRepository(
             uploadedBytes = 0L,
             totalBytes = task.totalBytes,
             uploadedVideoId = null,
+            errorMessage = null,
+            thumbnailStatus = ThumbnailUploadStatus.NONE.name
+        )
+        val wifiOnly = prefs.wifiOnlyUploadFlow.first()
+        enqueueUploadWorker(
+            batchId = task.batchId,
+            onlyTaskId = task.taskId,
+            thumbnailOnly = false,
+            wifiOnly = wifiOnly
+        )
+    }
+
+    suspend fun retryThumbnailOnly(taskId: String) = withContext(Dispatchers.IO) {
+        val task = uploadDao.getTaskById(taskId) ?: return@withContext
+        if (task.uploadedVideoId.isNullOrBlank() || task.uploadedVideoId == "uploaded") return@withContext
+        uploadDao.updateThumbnailState(
+            taskId = task.taskId,
+            thumbnailStatus = ThumbnailUploadStatus.NONE.name,
             errorMessage = null
         )
-        enqueueUploadWorker(batchId = task.batchId, onlyTaskId = task.taskId)
+        val wifiOnly = prefs.wifiOnlyUploadFlow.first()
+        enqueueUploadWorker(
+            batchId = task.batchId,
+            onlyTaskId = task.taskId,
+            thumbnailOnly = true,
+            wifiOnly = wifiOnly
+        )
+    }
+
+    suspend fun cancelTask(taskId: String) = withContext(Dispatchers.IO) {
+        workManager.cancelUniqueWork("retry_$taskId")
+        uploadDao.markTaskCancelled(taskId = taskId, reason = "Cancelled by user")
+    }
+
+    suspend fun cancelBatch(batchId: String) = withContext(Dispatchers.IO) {
+        workManager.cancelUniqueWork("upload_batch_$batchId")
+        val batchWithTasks = uploadDao.getBatchWithTasks(batchId)
+        batchWithTasks?.tasks?.forEach { task ->
+            workManager.cancelUniqueWork("retry_${task.taskId}")
+        }
+        uploadDao.markBatchTasksCancelled(batchId = batchId, reason = "Cancelled by user")
     }
 
     suspend fun deleteBatch(batchId: String) = withContext(Dispatchers.IO) {
@@ -303,15 +446,21 @@ class StudioRepository(
         prefs.clearAll()
     }
 
-    private fun enqueueUploadWorker(batchId: String, onlyTaskId: String?) {
+    private fun enqueueUploadWorker(
+        batchId: String,
+        onlyTaskId: String?,
+        thumbnailOnly: Boolean,
+        wifiOnly: Boolean
+    ) {
         val constraints = Constraints.Builder()
-            .setRequiredNetworkType(NetworkType.CONNECTED)
+            .setRequiredNetworkType(if (wifiOnly) NetworkType.UNMETERED else NetworkType.CONNECTED)
             .build()
 
         val data = if (onlyTaskId != null) {
             workDataOf(
                 MultiChannelUploadWorker.KEY_BATCH_ID to batchId,
-                MultiChannelUploadWorker.KEY_ONLY_TASK_ID to onlyTaskId
+                MultiChannelUploadWorker.KEY_ONLY_TASK_ID to onlyTaskId,
+                MultiChannelUploadWorker.KEY_THUMBNAIL_ONLY to thumbnailOnly
             )
         } else {
             workDataOf(MultiChannelUploadWorker.KEY_BATCH_ID to batchId)
@@ -323,7 +472,11 @@ class StudioRepository(
             .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
             .build()
 
-        val uniqueName = if (onlyTaskId != null) "retry_$onlyTaskId" else "upload_batch_$batchId"
+        val uniqueName = when {
+            onlyTaskId != null && thumbnailOnly -> "thumb_$onlyTaskId"
+            onlyTaskId != null -> "retry_$onlyTaskId"
+            else -> "upload_batch_$batchId"
+        }
         workManager.enqueueUniqueWork(uniqueName, ExistingWorkPolicy.REPLACE, request)
     }
 }

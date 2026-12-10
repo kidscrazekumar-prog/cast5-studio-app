@@ -190,6 +190,12 @@ class ChannelsViewModel @JvmOverloads constructor(
         }
     }
 
+    fun updateCustomTagSuffix(slotIndex: Int, suffix: String) {
+        viewModelScope.launch {
+            channelRepository.updateCustomTagSuffix(slotIndex, suffix)
+        }
+    }
+
     fun disconnectChannel(slotIndex: Int) {
         viewModelScope.launch {
             channelRepository.disconnectChannel(slotIndex)

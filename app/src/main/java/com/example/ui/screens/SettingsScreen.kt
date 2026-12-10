@@ -33,6 +33,7 @@ import androidx.compose.material.icons.filled.Gavel
 import androidx.compose.material.icons.filled.PrivacyTip
 import androidx.compose.material.icons.filled.SupportAgent
 import androidx.compose.material.icons.filled.TipsAndUpdates
+import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material.icons.filled.WorkspacePremium
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -49,6 +50,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -77,6 +79,7 @@ fun SettingsScreen(
     text: StudioText,
     onBack: () -> Unit,
     onToggleLanguage: () -> Unit,
+    onToggleWifiOnly: (Boolean) -> Unit,
     onSupportCategoryChange: (String) -> Unit,
     onSupportSubjectChange: (String) -> Unit,
     onSupportMessageChange: (String) -> Unit,
@@ -222,6 +225,33 @@ fun SettingsScreen(
                                 Spacer(Modifier.width(6.dp))
                                 Text(text.signOutLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
+                        }
+
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Wifi,
+                                contentDescription = text.wifiOnlyTitle,
+                                tint = MaterialTheme.colorScheme.secondary
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(text = text.wifiOnlyTitle, style = MaterialTheme.typography.titleSmall)
+                                Text(
+                                    text = text.wifiOnlyDesc,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Switch(
+                                checked = state.wifiOnlyUpload,
+                                onCheckedChange = onToggleWifiOnly,
+                                modifier = Modifier.testTag("settings_wifi_only_switch")
+                            )
                         }
                     }
                 }

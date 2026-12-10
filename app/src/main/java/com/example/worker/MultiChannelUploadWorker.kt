@@ -1,21 +1,31 @@
 package com.example.worker
 
+import android.Manifest
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.os.Build
 import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
 import androidx.work.CoroutineWorker
 import androidx.work.ForegroundInfo
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import com.example.MainActivity
 import com.example.R
 import com.example.auth.YouTubeAuthManager
 import com.example.data.local.AppDatabase
+import com.example.data.local.ChannelEntity
+import com.example.data.local.ThumbnailUploadStatus
 import com.example.data.local.UploadTaskStatus
 import com.example.data.network.YouTubeApiClient
+import com.example.data.network.YouTubeApiException
 import com.example.ui.util.formatIso8601Utc
+import com.example.util.UploadMetadataBuilder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -39,6 +49,7 @@ class MultiChannelUploadWorker(
     override suspend fun doWork(): Result {
         val batchId = inputData.getString(KEY_BATCH_ID) ?: return Result.failure()
         val onlyTaskId = inputData.getString(KEY_ONLY_TASK_ID)
+        val thumbnailOnly = inputData.getBoolean(KEY_THUMBNAIL_ONLY, false)
 
         val batchWithTasks = uploadDao.getBatchWithTasks(batchId) ?: return Result.failure()
         val batch = batchWithTasks.batch
@@ -72,7 +83,7 @@ class MultiChannelUploadWorker(
             )
         )
 
-        val tags = batch.tagsCsv
+        val baseTags = batch.tagsCsv
             .split(",")
             .map { it.trim() }
             .filter { it.isNotEmpty() }
@@ -80,6 +91,67 @@ class MultiChannelUploadWorker(
         coroutineScope {
             targetTasks.map { task ->
                 async(Dispatchers.IO) {
+                    val channel = channelDao.getChannelBySlot(task.slotIndex)
+                    if (channel == null) {
+                        if (!thumbnailOnly) {
+                            uploadDao.updateTaskState(
+                                taskId = task.taskId,
+                                status = UploadTaskStatus.FAILED.name,
+                                progressPercent = 0,
+                                uploadedBytes = 0L,
+                                totalBytes = batch.fileSizeBytes,
+                                uploadedVideoId = null,
+                                errorMessage = "Channel slot ${task.slotIndex} is no longer connected."
+                            )
+                        } else {
+                            uploadDao.updateThumbnailState(
+                                taskId = task.taskId,
+                                thumbnailStatus = ThumbnailUploadStatus.FAILED.name,
+                                errorMessage = "Channel slot ${task.slotIndex} is no longer connected."
+                            )
+                        }
+                        return@async
+                    }
+
+                    val activeToken = resolveFreshAccessToken(channel)
+
+                    if (thumbnailOnly) {
+                        val videoId = task.uploadedVideoId
+                        if (videoId.isNullOrBlank() || videoId == "uploaded" ||
+                            thumbnailFile == null || !thumbnailFile.exists() || thumbnailFile.length() <= 0L
+                        ) {
+                            uploadDao.updateThumbnailState(
+                                taskId = task.taskId,
+                                thumbnailStatus = ThumbnailUploadStatus.FAILED.name,
+                                errorMessage = "Thumbnail file is missing or video ID unavailable."
+                            )
+                            return@async
+                        }
+                        val thumbResult = apiClient.uploadThumbnail(
+                            accessToken = activeToken,
+                            videoId = videoId,
+                            thumbnailFile = thumbnailFile
+                        )
+                        thumbResult.fold(
+                            onSuccess = {
+                                uploadDao.updateThumbnailState(
+                                    taskId = task.taskId,
+                                    thumbnailStatus = ThumbnailUploadStatus.APPLIED.name,
+                                    errorMessage = null
+                                )
+                            },
+                            onFailure = { err ->
+                                uploadDao.updateThumbnailState(
+                                    taskId = task.taskId,
+                                    thumbnailStatus = ThumbnailUploadStatus.FAILED.name,
+                                    errorMessage = "Thumbnail not applied: " +
+                                        (err.message ?: "verify YouTube channel")
+                                )
+                            }
+                        )
+                        return@async
+                    }
+
                     if (!videoFile.exists() || videoFile.length() <= 0L) {
                         uploadDao.updateTaskState(
                             taskId = task.taskId,
@@ -93,20 +165,6 @@ class MultiChannelUploadWorker(
                         return@async
                     }
 
-                    val channel = channelDao.getChannelBySlot(task.slotIndex)
-                    if (channel == null) {
-                        uploadDao.updateTaskState(
-                            taskId = task.taskId,
-                            status = UploadTaskStatus.FAILED.name,
-                            progressPercent = 0,
-                            uploadedBytes = 0L,
-                            totalBytes = batch.fileSizeBytes,
-                            uploadedVideoId = null,
-                            errorMessage = "Channel slot ${task.slotIndex} is no longer connected."
-                        )
-                        return@async
-                    }
-
                     uploadDao.updateTaskState(
                         taskId = task.taskId,
                         status = UploadTaskStatus.INITIALIZING.name,
@@ -114,25 +172,20 @@ class MultiChannelUploadWorker(
                         uploadedBytes = 0L,
                         totalBytes = batch.fileSizeBytes,
                         uploadedVideoId = null,
-                        errorMessage = null
+                        errorMessage = null,
+                        thumbnailStatus = ThumbnailUploadStatus.NONE.name
                     )
 
-                    var activeToken = channel.accessToken
-                    val ageMs = System.currentTimeMillis() - channel.tokenAcquiredAt
-                    if (ageMs > 45 * 60 * 1000L) {
-                        val refreshed = YouTubeAuthManager.trySilentTokenRefresh(
-                            applicationContext,
-                            channel.accountEmail
-                        )
-                        if (!refreshed.isNullOrBlank()) {
-                            activeToken = refreshed
-                            channelDao.updateToken(
-                                slotIndex = channel.slotIndex,
-                                token = refreshed,
-                                acquiredAt = System.currentTimeMillis()
-                            )
-                        }
-                    }
+                    val built = UploadMetadataBuilder.buildChannelMetadata(
+                        baseTitle = batch.title,
+                        baseDescription = batch.description,
+                        baseTags = baseTags,
+                        isShort = batch.isShort,
+                        customSuffix = channel.customTagSuffix
+                    )
+                    val effectiveTitle = built.title
+                    val effectiveDescription = built.description
+                    val effectiveTags = built.tags
 
                     val publishAtIso = batch.publishAtEpochMs?.let { epoch ->
                         if (epoch > System.currentTimeMillis()) formatIso8601Utc(epoch) else null
@@ -143,13 +196,16 @@ class MultiChannelUploadWorker(
                         accessToken = activeToken,
                         videoFile = videoFile,
                         mimeType = batch.mimeType,
-                        title = batch.title,
-                        description = batch.description,
-                        tags = tags,
+                        title = effectiveTitle,
+                        description = effectiveDescription,
+                        tags = effectiveTags,
                         categoryId = batch.categoryId,
                         privacyStatus = batch.privacyStatus,
                         madeForKids = batch.madeForKids,
                         publishAt = publishAtIso,
+                        shouldCancel = {
+                            uploadDao.getTaskById(task.taskId)?.status == UploadTaskStatus.CANCELLED.name
+                        },
                         onProgress = { uploadedBytes, totalBytes, percent ->
                             val now = System.currentTimeMillis()
                             val shouldPersist = percent == 100 ||
@@ -158,15 +214,19 @@ class MultiChannelUploadWorker(
                                 lastReportTime = now
                                 lastReportedPercent = percent
                                 channelProgress[task.taskId] = percent
-                                uploadDao.updateTaskState(
-                                    taskId = task.taskId,
-                                    status = UploadTaskStatus.UPLOADING.name,
-                                    progressPercent = percent,
-                                    uploadedBytes = uploadedBytes,
-                                    totalBytes = totalBytes,
-                                    uploadedVideoId = null,
-                                    errorMessage = null
-                                )
+                                val currentStatus = uploadDao.getTaskById(task.taskId)?.status
+                                if (currentStatus != UploadTaskStatus.CANCELLED.name) {
+                                    uploadDao.updateTaskState(
+                                        taskId = task.taskId,
+                                        status = UploadTaskStatus.UPLOADING.name,
+                                        progressPercent = percent,
+                                        uploadedBytes = uploadedBytes,
+                                        totalBytes = totalBytes,
+                                        uploadedVideoId = null,
+                                        errorMessage = null,
+                                        thumbnailStatus = ThumbnailUploadStatus.NONE.name
+                                    )
+                                }
                                 val prevNotif = lastForegroundUpdateMs.get()
                                 if (percent == 100 || (now - prevNotif >= 1000L && lastForegroundUpdateMs.compareAndSet(prevNotif, now))) {
                                     val avgPercent = if (channelProgress.isNotEmpty()) {
@@ -189,6 +249,7 @@ class MultiChannelUploadWorker(
                     result.fold(
                         onSuccess = { videoId ->
                             var thumbnailWarning: String? = null
+                            var thumbStatus = ThumbnailUploadStatus.NONE.name
                             if (videoId != "uploaded" &&
                                 thumbnailFile != null &&
                                 thumbnailFile.exists() &&
@@ -199,7 +260,10 @@ class MultiChannelUploadWorker(
                                     videoId = videoId,
                                     thumbnailFile = thumbnailFile
                                 )
-                                if (thumbResult.isFailure) {
+                                if (thumbResult.isSuccess) {
+                                    thumbStatus = ThumbnailUploadStatus.APPLIED.name
+                                } else {
+                                    thumbStatus = ThumbnailUploadStatus.FAILED.name
                                     thumbnailWarning = "Thumbnail not applied: " +
                                         (thumbResult.exceptionOrNull()?.message ?: "verify YouTube channel")
                                 }
@@ -212,18 +276,22 @@ class MultiChannelUploadWorker(
                                 uploadedBytes = batch.fileSizeBytes,
                                 totalBytes = batch.fileSizeBytes,
                                 uploadedVideoId = videoId,
-                                errorMessage = thumbnailWarning
+                                errorMessage = thumbnailWarning,
+                                thumbnailStatus = thumbStatus
                             )
                         },
                         onFailure = { err ->
+                            val isCancelled = err is YouTubeApiException && err.httpCode == 499 ||
+                                uploadDao.getTaskById(task.taskId)?.status == UploadTaskStatus.CANCELLED.name
                             uploadDao.updateTaskState(
                                 taskId = task.taskId,
-                                status = UploadTaskStatus.FAILED.name,
+                                status = if (isCancelled) UploadTaskStatus.CANCELLED.name else UploadTaskStatus.FAILED.name,
                                 progressPercent = channelProgress[task.taskId] ?: 0,
                                 uploadedBytes = 0L,
                                 totalBytes = batch.fileSizeBytes,
                                 uploadedVideoId = null,
-                                errorMessage = err.message ?: "Upload failed"
+                                errorMessage = if (isCancelled) "Cancelled by user" else (err.message ?: "Upload failed"),
+                                thumbnailStatus = ThumbnailUploadStatus.NONE.name
                             )
                         }
                     )
@@ -231,16 +299,105 @@ class MultiChannelUploadWorker(
             }.awaitAll()
         }
 
-        // Clean up temp video & thumbnail files only if all tasks in this batch succeeded
+        // Clean up staged files only once safe (keep thumbnail file if any channel needs Thumbnail Retry)
         val updatedBatch = uploadDao.getBatchWithTasks(batchId)
-        if (updatedBatch != null && updatedBatch.tasks.all { it.status == UploadTaskStatus.COMPLETED.name }) {
-            runCatching {
-                if (videoFile.exists()) videoFile.delete()
-                if (thumbnailFile != null && thumbnailFile.exists()) thumbnailFile.delete()
+        if (updatedBatch != null) {
+            val allVideosCompleted = updatedBatch.tasks.all { it.status == UploadTaskStatus.COMPLETED.name }
+            val anyThumbFailed = updatedBatch.tasks.any { it.thumbnailStatus == ThumbnailUploadStatus.FAILED.name }
+            if (allVideosCompleted) {
+                runCatching { if (videoFile.exists()) videoFile.delete() }
+                if (!anyThumbFailed) {
+                    runCatching { if (thumbnailFile != null && thumbnailFile.exists()) thumbnailFile.delete() }
+                }
             }
+            postCompletionNotification(
+                batchId = batchId,
+                batchTitle = updatedBatch.batch.title,
+                completedCount = updatedBatch.tasks.count { it.status == UploadTaskStatus.COMPLETED.name },
+                failedCount = updatedBatch.tasks.count { it.status == UploadTaskStatus.FAILED.name },
+                totalCount = updatedBatch.tasks.size
+            )
         }
 
         return Result.success()
+    }
+
+    private suspend fun resolveFreshAccessToken(channel: ChannelEntity): String {
+        var activeToken = channel.accessToken
+        val ageMs = System.currentTimeMillis() - channel.tokenAcquiredAt
+        if (ageMs > 45 * 60 * 1000L) {
+            val refreshed = YouTubeAuthManager.trySilentTokenRefresh(
+                applicationContext,
+                channel.accountEmail
+            )
+            if (!refreshed.isNullOrBlank()) {
+                activeToken = refreshed
+                channelDao.updateToken(
+                    slotIndex = channel.slotIndex,
+                    token = refreshed,
+                    acquiredAt = System.currentTimeMillis()
+                )
+            }
+        }
+        return activeToken
+    }
+
+    private fun postCompletionNotification(
+        batchId: String,
+        batchTitle: String,
+        completedCount: Int,
+        failedCount: Int,
+        totalCount: Int
+    ) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(
+                applicationContext,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) != PackageManager.PERMISSION_GRANTED
+        ) {
+            return
+        }
+
+        val channelId = applicationContext.getString(R.string.upload_notification_channel_id)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val channel = NotificationChannel(
+                channelId,
+                applicationContext.getString(R.string.upload_notification_channel_name),
+                NotificationManager.IMPORTANCE_DEFAULT
+            )
+            notificationManager.createNotificationChannel(channel)
+        }
+
+        val openAppIntent = Intent(applicationContext, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val pendingIntent = PendingIntent.getActivity(
+            applicationContext,
+            batchId.hashCode(),
+            openAppIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val summaryTitle = if (failedCount == 0 && completedCount == totalCount) {
+            "Broadcast Complete ($completedCount/$totalCount)"
+        } else {
+            "Broadcast Finished ($completedCount/$totalCount ok, $failedCount failed)"
+        }
+
+        val notif = NotificationCompat.Builder(applicationContext, channelId)
+            .setContentTitle(summaryTitle)
+            .setContentText(batchTitle.take(80))
+            .setSmallIcon(
+                if (failedCount == 0) android.R.drawable.stat_sys_upload_done
+                else android.R.drawable.stat_notify_error
+            )
+            .setAutoCancel(true)
+            .setContentIntent(pendingIntent)
+            .build()
+
+        runCatching {
+            notificationManager.notify(batchId.hashCode() + 1000, notif)
+        }
     }
 
     private fun createForegroundInfo(
@@ -294,5 +451,6 @@ class MultiChannelUploadWorker(
     companion object {
         const val KEY_BATCH_ID = "key_batch_id"
         const val KEY_ONLY_TASK_ID = "key_only_task_id"
+        const val KEY_THUMBNAIL_ONLY = "key_thumbnail_only"
     }
 }

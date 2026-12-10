@@ -16,7 +16,8 @@ data class YouTubeChannel(
     val tokenAcquiredAt: Long = 0L,
     val lastSyncedAt: Long = 0L,
     val isEnabledForUpload: Boolean = true,
-    val connectionMethod: String = "GOOGLE_OAUTH"
+    val connectionMethod: String = "GOOGLE_OAUTH",
+    val customTagSuffix: String = ""
 ) {
     val isTokenFresh: Boolean
         get() = tokenAcquiredAt > 0L && (System.currentTimeMillis() - tokenAcquiredAt) < 55 * 60 * 1000L

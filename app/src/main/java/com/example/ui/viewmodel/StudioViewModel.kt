@@ -15,8 +15,11 @@ import com.example.ai.PreFlightEvaluation
 import com.example.appContainer
 import com.example.data.local.AppLanguage
 import com.example.data.local.ChannelEntity
+import com.example.data.local.MetadataTemplateEntity
+import com.example.data.local.SavedDraft
 import com.example.data.local.UploadBatchWithTasks
 import com.example.data.local.UploadTaskStatus
+import com.example.data.model.YouTubeChannel
 import com.example.data.repository.PickedThumbnailMeta
 import com.example.data.repository.PickedVideoMeta
 import com.example.data.repository.StudioRepository
@@ -24,12 +27,15 @@ import com.example.ui.model.StudioText
 import com.example.util.NetworkErrorHelper
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -58,6 +64,13 @@ data class StudioUiState(
     val scheduledAtEpochMs: Long? = null,
     val categoryId: String = "22",
     val madeForKids: Boolean = false,
+    val isShortMode: Boolean = false,
+    val wifiOnlyUpload: Boolean = false,
+    val templates: List<MetadataTemplateEntity> = emptyList(),
+    val hasSavedDraftRestored: Boolean = false,
+    val isCheckingTokens: Boolean = false,
+    val expiredTokenChannels: List<YouTubeChannel> = emptyList(),
+    val showDuplicateWarning: Boolean = false,
     val isStagingUpload: Boolean = false,
     val connectingSlot: Int? = null,
     val isVerifyingConnection: Boolean = false,
@@ -80,6 +93,11 @@ private data class FormDraftState(
     val scheduledAtEpochMs: Long? = null,
     val categoryId: String = "22",
     val madeForKids: Boolean = false,
+    val isShortMode: Boolean = false,
+    val hasSavedDraftRestored: Boolean = false,
+    val isCheckingTokens: Boolean = false,
+    val expiredTokenChannels: List<YouTubeChannel> = emptyList(),
+    val showDuplicateWarning: Boolean = false,
     val isStagingUpload: Boolean = false,
     val connectingSlot: Int? = null,
     val isVerifyingConnection: Boolean = false,
@@ -90,6 +108,7 @@ private data class FormDraftState(
     val preFlightState: PreFlightUiState = PreFlightUiState.Idle
 )
 
+@OptIn(FlowPreview::class)
 class StudioViewModel(application: Application) : AndroidViewModel(application) {
     private val container = application.appContainer()
     private val repository: StudioRepository = container.studioRepository
@@ -142,8 +161,10 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     val uiState: StateFlow<StudioUiState> = combine(
         languageFlow,
         repository.channelsFlow.distinctUntilChanged(),
+        repository.wifiOnlyUploadFlow.distinctUntilChanged(),
+        repository.templatesFlow.distinctUntilChanged(),
         draftState
-    ) { lang, channels, draft ->
+    ) { lang, channels, wifiOnly, templates, draft ->
         StudioUiState(
             language = lang,
             channels = channels,
@@ -158,6 +179,13 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             scheduledAtEpochMs = draft.scheduledAtEpochMs,
             categoryId = draft.categoryId,
             madeForKids = draft.madeForKids,
+            isShortMode = draft.isShortMode,
+            wifiOnlyUpload = wifiOnly,
+            templates = templates,
+            hasSavedDraftRestored = draft.hasSavedDraftRestored,
+            isCheckingTokens = draft.isCheckingTokens,
+            expiredTokenChannels = draft.expiredTokenChannels,
+            showDuplicateWarning = draft.showDuplicateWarning,
             isStagingUpload = draft.isStagingUpload,
             connectingSlot = draft.connectingSlot,
             isVerifyingConnection = draft.isVerifyingConnection,
@@ -173,6 +201,73 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         initialValue = StudioUiState()
     )
 
+    init {
+        viewModelScope.launch {
+            // Restore last auto-saved draft cleanly before starting debounced draft saving
+            val saved = runCatching { repository.readSavedDraft() }.getOrDefault(SavedDraft())
+            if (saved.hasContent) {
+                val restoredVideoUri = saved.videoUriString?.let { runCatching { Uri.parse(it) }.getOrNull() }
+                val restoredVideo = restoredVideoUri?.let {
+                    repository.inspectVideoUri(it).getOrNull()
+                }
+                val restoredVideoBmp = if (restoredVideo != null) {
+                    extractScaledVideoPreview(restoredVideo.uri)
+                } else null
+
+                val restoredThumbUri = saved.thumbnailUriString?.let { runCatching { Uri.parse(it) }.getOrNull() }
+                val restoredThumb = restoredThumbUri?.let {
+                    repository.inspectThumbnailUri(it).getOrNull()
+                }
+                val restoredThumbBmp = if (restoredThumb != null) {
+                    extractScaledImagePreview(restoredThumb.uri)
+                } else null
+
+                draftState.update { current ->
+                    current.copy(
+                        selectedVideo = current.selectedVideo ?: restoredVideo,
+                        videoPreviewBitmap = current.videoPreviewBitmap ?: restoredVideoBmp,
+                        selectedThumbnail = current.selectedThumbnail ?: restoredThumb,
+                        thumbnailPreviewBitmap = current.thumbnailPreviewBitmap ?: restoredThumbBmp,
+                        title = current.title.ifBlank { saved.title },
+                        description = current.description.ifBlank { saved.description },
+                        tagsCsv = current.tagsCsv.ifBlank { saved.tagsCsv },
+                        categoryId = saved.categoryId,
+                        privacyStatus = saved.privacyStatus,
+                        madeForKids = saved.madeForKids,
+                        isShortMode = saved.isShortMode,
+                        hasSavedDraftRestored = true
+                    )
+                }
+            }
+
+            // Auto-save active draft after brief typing settle (450ms)
+            draftState
+                .drop(1)
+                .map { d ->
+                    SavedDraft(
+                        title = d.title,
+                        description = d.description,
+                        tagsCsv = d.tagsCsv,
+                        categoryId = d.categoryId,
+                        privacyStatus = if (d.privacyStatus == "scheduled") "private" else d.privacyStatus,
+                        madeForKids = d.madeForKids,
+                        isShortMode = d.isShortMode,
+                        videoUriString = d.selectedVideo?.uri?.toString(),
+                        thumbnailUriString = d.selectedThumbnail?.uri?.toString()
+                    )
+                }
+                .distinctUntilChanged()
+                .debounce(450L)
+                .collect { draftToSave ->
+                    if (draftToSave.hasContent) {
+                        repository.saveDraft(draftToSave)
+                    } else {
+                        repository.clearDraft()
+                    }
+                }
+        }
+    }
+
     fun toggleLanguage() {
         viewModelScope.launch {
             val next = if (languageFlow.value == AppLanguage.HINDI) {
@@ -181,6 +276,12 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                 AppLanguage.HINDI
             }
             repository.setLanguage(next)
+        }
+    }
+
+    fun toggleWifiOnlyUpload(enabled: Boolean) {
+        viewModelScope.launch {
+            repository.setWifiOnlyUpload(enabled)
         }
     }
 
@@ -198,7 +299,9 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                     current.copy(
                         selectedVideo = meta,
                         videoPreviewBitmap = thumb,
-                        title = current.title.ifBlank { autoTitle }
+                        title = current.title.ifBlank { autoTitle },
+                        isShortMode = meta.isAutoShortEligible || current.isShortMode,
+                        showDuplicateWarning = false
                     )
                 }
             }.onFailure { err ->
@@ -230,6 +333,58 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                 selectedThumbnail = null,
                 thumbnailPreviewBitmap = null
             )
+        }
+    }
+
+    fun clearDraft() {
+        viewModelScope.launch {
+            repository.clearDraft()
+            draftState.update {
+                FormDraftState(
+                    connectingSlot = it.connectingSlot,
+                    isVerifyingConnection = it.isVerifyingConnection,
+                    connectError = it.connectError
+                )
+            }
+        }
+    }
+
+    fun saveCurrentAsTemplate(templateName: String) {
+        val s = uiState.value
+        val text = StudioText(s.language)
+        if (templateName.isBlank()) return
+        viewModelScope.launch {
+            repository.saveMetadataTemplate(
+                name = templateName,
+                titlePrefix = s.title,
+                descriptionTemplate = s.description,
+                tagsCsv = s.tagsCsv,
+                categoryId = s.categoryId,
+                isShort = s.isShortMode
+            )
+            showMessage(text.templateSavedMsg)
+        }
+    }
+
+    fun applyTemplate(template: MetadataTemplateEntity) {
+        val text = StudioText(uiState.value.language)
+        draftState.update { current ->
+            current.copy(
+                title = if (current.title.isBlank() && template.titlePrefix.isNotBlank()) {
+                    template.titlePrefix.take(100)
+                } else current.title,
+                description = template.descriptionTemplate.take(5000),
+                tagsCsv = template.tagsCsv.take(500),
+                categoryId = template.categoryId,
+                isShortMode = template.isShort,
+                snackbarMessage = text.templateAppliedMsg
+            )
+        }
+    }
+
+    fun deleteTemplate(id: String) {
+        viewModelScope.launch {
+            repository.deleteMetadataTemplate(id)
         }
     }
 
@@ -333,7 +488,22 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         draftState.update { it.copy(madeForKids = value) }
     }
 
-    fun startBroadcastUpload(onNavigateToQueue: () -> Unit) {
+    fun updateShortMode(isShort: Boolean) {
+        draftState.update { it.copy(isShortMode = isShort) }
+    }
+
+    fun dismissDuplicateWarning() {
+        draftState.update { it.copy(showDuplicateWarning = false) }
+    }
+
+    fun dismissExpiredTokenDialog() {
+        draftState.update { it.copy(expiredTokenChannels = emptyList()) }
+    }
+
+    fun startBroadcastUpload(
+        bypassDuplicateCheck: Boolean = false,
+        onNavigateToQueue: () -> Unit
+    ) {
         val state = uiState.value
         val text = StudioText(state.language)
         val video = state.selectedVideo
@@ -362,11 +532,44 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             return
         }
 
+        // Duplicate Broadcast Guard
+        if (!bypassDuplicateCheck) {
+            val cleanTitle = state.title.trim()
+            val isDuplicate = batchesFlow.value.any { existing ->
+                existing.batch.originalFileName == video.displayName &&
+                    existing.batch.title.trim().equals(cleanTitle, ignoreCase = true)
+            }
+            if (isDuplicate) {
+                draftState.update { it.copy(showDuplicateWarning = true) }
+                return
+            }
+        }
+
         val effectivePrivacy = if (isScheduled) "private" else state.privacyStatus
         val publishAtEpochMs = if (isScheduled) scheduledAt else null
 
         viewModelScope.launch {
-            draftState.update { it.copy(isStagingUpload = true) }
+            // Pre-upload OAuth token health check before copying large video files
+            draftState.update {
+                it.copy(
+                    showDuplicateWarning = false,
+                    isCheckingTokens = true,
+                    expiredTokenChannels = emptyList()
+                )
+            }
+            val expired = runCatching { repository.verifyAndRefreshTokens(targetSlots) }
+                .getOrDefault(emptyList())
+            if (expired.isNotEmpty()) {
+                draftState.update {
+                    it.copy(
+                        isCheckingTokens = false,
+                        expiredTokenChannels = expired
+                    )
+                }
+                return@launch
+            }
+
+            draftState.update { it.copy(isCheckingTokens = false, isStagingUpload = true) }
             val res = repository.startMultiChannelUpload(
                 videoMeta = video,
                 thumbnailMeta = state.selectedThumbnail,
@@ -377,10 +580,12 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                 categoryId = state.categoryId,
                 madeForKids = state.madeForKids,
                 targetSlotIndices = targetSlots,
-                publishAtEpochMs = publishAtEpochMs
+                publishAtEpochMs = publishAtEpochMs,
+                isShort = state.isShortMode
             )
             res.fold(
                 onSuccess = {
+                    repository.clearDraft()
                     draftState.update {
                         it.copy(
                             isStagingUpload = false,
@@ -392,6 +597,8 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                             description = "",
                             tagsCsv = "",
                             scheduledAtEpochMs = null,
+                            isShortMode = false,
+                            hasSavedDraftRestored = false,
                             privacyStatus = if (isScheduled) "private" else it.privacyStatus,
                             snackbarMessage = text.msgUploadStarted
                         )
@@ -413,6 +620,30 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     fun retryTask(taskId: String) {
         viewModelScope.launch {
             repository.retryTask(taskId)
+        }
+    }
+
+    fun retryThumbnailOnly(taskId: String) {
+        val text = StudioText(uiState.value.language)
+        viewModelScope.launch {
+            repository.retryThumbnailOnly(taskId)
+            showMessage(text.thumbRetryingMsg)
+        }
+    }
+
+    fun cancelTask(taskId: String) {
+        val text = StudioText(uiState.value.language)
+        viewModelScope.launch {
+            repository.cancelTask(taskId)
+            showMessage(text.uploadCancelledMsg)
+        }
+    }
+
+    fun cancelBatch(batchId: String) {
+        val text = StudioText(uiState.value.language)
+        viewModelScope.launch {
+            repository.cancelBatch(batchId)
+            showMessage(text.uploadCancelledMsg)
         }
     }
 

@@ -21,6 +21,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
+import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.ErrorOutline
@@ -54,6 +55,7 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.example.data.local.ChannelUploadTaskEntity
+import com.example.data.local.ThumbnailUploadStatus
 import com.example.data.local.UploadBatchWithTasks
 import com.example.data.local.UploadTaskStatus
 import com.example.ui.model.StudioText
@@ -66,6 +68,9 @@ fun QueueScreen(
     batches: List<UploadBatchWithTasks>,
     text: StudioText,
     onRetryTask: (String) -> Unit,
+    onRetryThumbnail: (String) -> Unit,
+    onCancelTask: (String) -> Unit,
+    onCancelBatch: (String) -> Unit,
     onDeleteBatch: (String) -> Unit,
     onClearCompleted: () -> Unit,
     modifier: Modifier = Modifier
@@ -152,6 +157,9 @@ fun QueueScreen(
                         item = batchWithTasks,
                         text = text,
                         onRetryTask = onRetryTask,
+                        onRetryThumbnail = onRetryThumbnail,
+                        onCancelTask = onCancelTask,
+                        onCancelBatch = { onCancelBatch(batchWithTasks.batch.batchId) },
                         onDeleteBatch = { onDeleteBatch(batchWithTasks.batch.batchId) }
                     )
                 }
@@ -165,12 +173,22 @@ private fun BatchCard(
     item: UploadBatchWithTasks,
     text: StudioText,
     onRetryTask: (String) -> Unit,
+    onRetryThumbnail: (String) -> Unit,
+    onCancelTask: (String) -> Unit,
+    onCancelBatch: () -> Unit,
     onDeleteBatch: () -> Unit
 ) {
     val batch = item.batch
     val sortedTasks = remember(item.tasks) { item.tasks.sortedBy { it.slotIndex } }
     val doneCount = remember(sortedTasks) {
         sortedTasks.count { it.status == UploadTaskStatus.COMPLETED.name }
+    }
+    val hasActiveTasks = remember(sortedTasks) {
+        sortedTasks.any {
+            it.status == UploadTaskStatus.QUEUED.name ||
+                it.status == UploadTaskStatus.INITIALIZING.name ||
+                it.status == UploadTaskStatus.UPLOADING.name
+        }
     }
 
     Card(
@@ -227,6 +245,20 @@ private fun BatchCard(
                             }
                         }
                     }
+                    if (batch.isShort) {
+                        Spacer(Modifier.height(6.dp))
+                        Surface(
+                            shape = MaterialTheme.shapes.small,
+                            color = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.16f)
+                        ) {
+                            Text(
+                                text = text.shortsBadgeLabel,
+                                style = MonoMetricStyle,
+                                color = MaterialTheme.colorScheme.tertiary,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
                     if (!batch.thumbnailLocalPath.isNullOrBlank()) {
                         Spacer(Modifier.height(6.dp))
                         Surface(
@@ -266,6 +298,18 @@ private fun BatchCard(
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                         )
                     }
+                    if (hasActiveTasks) {
+                        IconButton(
+                            onClick = onCancelBatch,
+                            modifier = Modifier.testTag("cancel_batch_${batch.batchId}")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Cancel,
+                                contentDescription = text.cancelBatchDesc,
+                                tint = MaterialTheme.colorScheme.error
+                            )
+                        }
+                    }
                     IconButton(onClick = onDeleteBatch) {
                         Icon(
                             imageVector = Icons.Filled.DeleteOutline,
@@ -282,8 +326,11 @@ private fun BatchCard(
                 key(task.taskId) {
                     ChannelTaskRow(
                         task = task,
+                        hasStagedThumbnail = !batch.thumbnailLocalPath.isNullOrBlank(),
                         text = text,
-                        onRetry = { onRetryTask(task.taskId) }
+                        onRetry = { onRetryTask(task.taskId) },
+                        onRetryThumbnail = { onRetryThumbnail(task.taskId) },
+                        onCancel = { onCancelTask(task.taskId) }
                     )
                 }
             }
@@ -294,8 +341,11 @@ private fun BatchCard(
 @Composable
 private fun ChannelTaskRow(
     task: ChannelUploadTaskEntity,
+    hasStagedThumbnail: Boolean,
     text: StudioText,
-    onRetry: () -> Unit
+    onRetry: () -> Unit,
+    onRetryThumbnail: () -> Unit,
+    onCancel: () -> Unit
 ) {
     val context = LocalContext.current
     val statusEnum = runCatching { UploadTaskStatus.valueOf(task.status) }
@@ -366,35 +416,60 @@ private fun ChannelTaskRow(
                 when (statusEnum) {
                     UploadTaskStatus.COMPLETED -> {
                         val videoId = task.uploadedVideoId
-                        if (!videoId.isNullOrBlank() && videoId != "uploaded") {
-                            OutlinedButton(
-                                onClick = {
-                                    val intent = Intent(
-                                        Intent.ACTION_VIEW,
-                                        Uri.parse("https://youtu.be/$videoId")
+                        val canRetryThumb = hasStagedThumbnail &&
+                            task.thumbnailStatus == ThumbnailUploadStatus.FAILED.name &&
+                            !videoId.isNullOrBlank() &&
+                            videoId != "uploaded"
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            if (canRetryThumb) {
+                                OutlinedButton(
+                                    onClick = onRetryThumbnail,
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                                    colors = ButtonDefaults.outlinedButtonColors(
+                                        contentColor = MaterialTheme.colorScheme.secondary
+                                    ),
+                                    modifier = Modifier
+                                        .height(36.dp)
+                                        .testTag("retry_thumb_${task.taskId}")
+                                ) {
+                                    Icon(Icons.Outlined.Image, contentDescription = null, modifier = Modifier.size(14.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(text.retryThumbnailBtn)
+                                }
+                            }
+                            if (!videoId.isNullOrBlank() && videoId != "uploaded") {
+                                OutlinedButton(
+                                    onClick = {
+                                        val intent = Intent(
+                                            Intent.ACTION_VIEW,
+                                            Uri.parse("https://youtu.be/$videoId")
+                                        )
+                                        context.startActivity(intent)
+                                    },
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                                    modifier = Modifier.height(36.dp)
+                                ) {
+                                    Text(text.openOnYoutube)
+                                    Spacer(Modifier.width(4.dp))
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(14.dp)
                                     )
-                                    context.startActivity(intent)
-                                },
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
-                                modifier = Modifier.height(36.dp)
-                            ) {
-                                Text(text.openOnYoutube)
-                                Spacer(Modifier.width(4.dp))
+                                }
+                            } else {
                                 Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.OpenInNew,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(14.dp)
+                                    imageVector = Icons.Filled.CheckCircle,
+                                    contentDescription = statusLabel,
+                                    tint = MaterialTheme.colorScheme.tertiary
                                 )
                             }
-                        } else {
-                            Icon(
-                                imageVector = Icons.Filled.CheckCircle,
-                                contentDescription = statusLabel,
-                                tint = MaterialTheme.colorScheme.tertiary
-                            )
                         }
                     }
-                    UploadTaskStatus.FAILED -> {
+                    UploadTaskStatus.FAILED, UploadTaskStatus.CANCELLED -> {
                         OutlinedButton(
                             onClick = onRetry,
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
@@ -410,12 +485,29 @@ private fun ChannelTaskRow(
                             Text(text.retry)
                         }
                     }
-                    else -> {
-                        Text(
-                            text = "${task.progressPercent}%",
-                            style = MonoMetricStyle,
-                            color = statusColor
-                        )
+                    UploadTaskStatus.QUEUED, UploadTaskStatus.INITIALIZING, UploadTaskStatus.UPLOADING -> {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = "${task.progressPercent}%",
+                                style = MonoMetricStyle,
+                                color = statusColor
+                            )
+                            OutlinedButton(
+                                onClick = onCancel,
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                                colors = ButtonDefaults.outlinedButtonColors(
+                                    contentColor = MaterialTheme.colorScheme.error
+                                ),
+                                modifier = Modifier
+                                    .height(34.dp)
+                                    .testTag("cancel_task_${task.taskId}")
+                            ) {
+                                Text(text.cancelUploadBtn)
+                            }
+                        }
                     }
                 }
             }

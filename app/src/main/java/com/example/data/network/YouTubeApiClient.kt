@@ -85,6 +85,7 @@ class YouTubeApiClient(
         privacyStatus: String,
         madeForKids: Boolean,
         publishAt: String? = null,
+        shouldCancel: suspend () -> Boolean = { false },
         onProgress: suspend (uploadedBytes: Long, totalBytes: Long, percent: Int) -> Unit
     ): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
@@ -137,7 +138,7 @@ class YouTubeApiClient(
 
             FileInputStream(videoFile).use { input ->
                 while (offset < totalSize) {
-                    if (!coroutineContext.isActive) {
+                    if (!coroutineContext.isActive || shouldCancel()) {
                         throw YouTubeApiException(499, "Upload cancelled")
                     }
                     val bytesToRead = minOf(chunkSize.toLong(), totalSize - offset).toInt()

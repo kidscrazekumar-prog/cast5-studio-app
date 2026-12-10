@@ -276,6 +276,23 @@ private fun Cast5StudioHome(
                                 onScheduledAtChange = studioViewModel::updateScheduledAt,
                                 onCategoryChange = studioViewModel::updateCategory,
                                 onMadeForKidsChange = studioViewModel::updateMadeForKids,
+                                onShortModeChange = studioViewModel::updateShortMode,
+                                onWifiOnlyChange = studioViewModel::toggleWifiOnlyUpload,
+                                onClearDraft = studioViewModel::clearDraft,
+                                onSaveTemplate = studioViewModel::saveCurrentAsTemplate,
+                                onApplyTemplate = studioViewModel::applyTemplate,
+                                onDeleteTemplate = studioViewModel::deleteTemplate,
+                                onDismissDuplicateWarning = studioViewModel::dismissDuplicateWarning,
+                                onConfirmDuplicateUpload = {
+                                    studioViewModel.startBroadcastUpload(
+                                        bypassDuplicateCheck = true,
+                                        onNavigateToQueue = { navigateTo(ROUTE_QUEUE) }
+                                    )
+                                },
+                                onDismissExpiredTokenDialog = {
+                                    studioViewModel.dismissExpiredTokenDialog()
+                                    navigateTo(ROUTE_CHANNELS)
+                                },
                                 onToggleChannel = studioViewModel::toggleChannelUpload,
                                 onOpenSlotLink = studioViewModel::openConnectSlot,
                                 onNavigateToChannels = { navigateTo(ROUTE_CHANNELS) },
@@ -348,6 +365,7 @@ private fun Cast5StudioHome(
                                 onOpenSlotLink = channelsViewModel::openConnectSlot,
                                 onRefreshMetadata = channelsViewModel::refreshChannelMetadata,
                                 onToggleChannel = channelsViewModel::toggleChannelUpload,
+                                onUpdateCustomSuffix = channelsViewModel::updateCustomTagSuffix,
                                 onRemoveChannel = channelsViewModel::disconnectChannel
                             )
                             val channelConnectingSlot = channelsState.connectingSlot
@@ -370,6 +388,9 @@ private fun Cast5StudioHome(
                                 batches = batches,
                                 text = text,
                                 onRetryTask = studioViewModel::retryTask,
+                                onRetryThumbnail = studioViewModel::retryThumbnailOnly,
+                                onCancelTask = studioViewModel::cancelTask,
+                                onCancelBatch = studioViewModel::cancelBatch,
                                 onDeleteBatch = studioViewModel::deleteBatch,
                                 onClearCompleted = studioViewModel::clearCompletedBatches
                             )
@@ -419,6 +440,7 @@ private fun Cast5StudioHome(
                                 text = text,
                                 onBack = { navController.popBackStack() },
                                 onToggleLanguage = studioViewModel::toggleLanguage,
+                                onToggleWifiOnly = settingsViewModel::toggleWifiOnlyUpload,
                                 onSupportCategoryChange = settingsViewModel::updateSupportCategory,
                                 onSupportSubjectChange = settingsViewModel::updateSupportSubject,
                                 onSupportMessageChange = settingsViewModel::updateSupportMessage,

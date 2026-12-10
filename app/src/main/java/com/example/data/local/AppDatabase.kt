@@ -11,14 +11,16 @@ import androidx.sqlite.db.SupportSQLiteDatabase
     entities = [
         ChannelEntity::class,
         UploadBatchEntity::class,
-        ChannelUploadTaskEntity::class
+        ChannelUploadTaskEntity::class,
+        MetadataTemplateEntity::class
     ],
-    version = 4,
+    version = 5,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun channelDao(): ChannelDao
     abstract fun uploadDao(): UploadDao
+    abstract fun metadataTemplateDao(): MetadataTemplateDao
 
     companion object {
         @Volatile
@@ -30,6 +32,27 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE channels ADD COLUMN customTagSuffix TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE upload_batches ADD COLUMN isShort INTEGER NOT NULL DEFAULT 0")
+                db.execSQL(
+                    "ALTER TABLE channel_upload_tasks ADD COLUMN thumbnailStatus TEXT NOT NULL DEFAULT 'NONE'"
+                )
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS metadata_templates (" +
+                        "id TEXT NOT NULL PRIMARY KEY, " +
+                        "name TEXT NOT NULL, " +
+                        "titlePrefix TEXT NOT NULL, " +
+                        "descriptionTemplate TEXT NOT NULL, " +
+                        "tagsCsv TEXT NOT NULL, " +
+                        "categoryId TEXT NOT NULL, " +
+                        "isShort INTEGER NOT NULL DEFAULT 0, " +
+                        "createdAt INTEGER NOT NULL)"
+                )
+            }
+        }
+
         fun getInstance(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -37,7 +60,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "cast5_studio.db"
                 )
-                    .addMigrations(MIGRATION_3_4)
+                    .addMigrations(MIGRATION_3_4, MIGRATION_4_5)
                     .fallbackToDestructiveMigration(dropAllTables = true)
                     .build()
                     .also { INSTANCE = it }

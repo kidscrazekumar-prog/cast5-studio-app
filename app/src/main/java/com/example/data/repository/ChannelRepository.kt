@@ -82,6 +82,42 @@ class ChannelRepository(
         channelDao.setChannelEnabled(slotIndex, enabled)
     }
 
+    suspend fun updateCustomTagSuffix(slotIndex: Int, suffix: String) {
+        channelDao.updateCustomTagSuffix(slotIndex, suffix.trim().take(120))
+    }
+
+    suspend fun verifyAndRefreshTokens(slotIndices: List<Int>): List<YouTubeChannel> {
+        val channels = channelDao.getAllChannelsOnce().filter { it.slotIndex in slotIndices }
+        val expiredChannels = mutableListOf<YouTubeChannel>()
+        val now = System.currentTimeMillis()
+        for (channel in channels) {
+            var activeToken = channel.accessToken
+            val ageMs = now - channel.tokenAcquiredAt
+            if (ageMs > 40 * 60 * 1000L) {
+                val refreshed = YouTubeAuthManager.trySilentTokenRefresh(
+                    context = context,
+                    accountEmail = channel.accountEmail
+                )
+                if (!refreshed.isNullOrBlank()) {
+                    activeToken = refreshed
+                    channelDao.updateToken(
+                        slotIndex = channel.slotIndex,
+                        token = refreshed,
+                        acquiredAt = System.currentTimeMillis()
+                    )
+                    continue
+                }
+                // Check if existing token is still accepted by YouTube before staging a large file
+                val check = apiClient.fetchMyChannel(activeToken)
+                val err = check.exceptionOrNull()
+                if (err is com.example.data.network.YouTubeApiException && err.httpCode == 401) {
+                    expiredChannels += channel.toDomain()
+                }
+            }
+        }
+        return expiredChannels
+    }
+
     suspend fun disconnectChannel(slotIndex: Int) {
         channelDao.deleteChannelBySlot(slotIndex)
     }

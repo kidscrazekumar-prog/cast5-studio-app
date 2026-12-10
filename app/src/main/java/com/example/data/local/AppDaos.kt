@@ -27,6 +27,9 @@ interface ChannelDao {
     @Query("UPDATE channels SET accessToken = :token, tokenAcquiredAt = :acquiredAt WHERE slotIndex = :slotIndex")
     suspend fun updateToken(slotIndex: Int, token: String, acquiredAt: Long)
 
+    @Query("UPDATE channels SET customTagSuffix = :suffix WHERE slotIndex = :slotIndex")
+    suspend fun updateCustomTagSuffix(slotIndex: Int, suffix: String)
+
     @Query("DELETE FROM channels WHERE slotIndex = :slotIndex")
     suspend fun deleteChannelBySlot(slotIndex: Int)
 }
@@ -50,7 +53,8 @@ interface UploadDao {
     @Query(
         "UPDATE channel_upload_tasks SET status = :status, progressPercent = :progressPercent, " +
             "uploadedBytes = :uploadedBytes, totalBytes = :totalBytes, uploadedVideoId = :uploadedVideoId, " +
-            "errorMessage = :errorMessage, updatedAt = :updatedAt WHERE taskId = :taskId"
+            "errorMessage = :errorMessage, thumbnailStatus = :thumbnailStatus, updatedAt = :updatedAt " +
+            "WHERE taskId = :taskId"
     )
     suspend fun updateTaskState(
         taskId: String,
@@ -60,6 +64,38 @@ interface UploadDao {
         totalBytes: Long,
         uploadedVideoId: String?,
         errorMessage: String?,
+        thumbnailStatus: String = ThumbnailUploadStatus.NONE.name,
+        updatedAt: Long = System.currentTimeMillis()
+    )
+
+    @Query(
+        "UPDATE channel_upload_tasks SET thumbnailStatus = :thumbnailStatus, errorMessage = :errorMessage, " +
+            "updatedAt = :updatedAt WHERE taskId = :taskId"
+    )
+    suspend fun updateThumbnailState(
+        taskId: String,
+        thumbnailStatus: String,
+        errorMessage: String?,
+        updatedAt: Long = System.currentTimeMillis()
+    )
+
+    @Query(
+        "UPDATE channel_upload_tasks SET status = 'CANCELLED', errorMessage = :reason, updatedAt = :updatedAt " +
+            "WHERE taskId = :taskId AND status IN ('QUEUED', 'INITIALIZING', 'UPLOADING')"
+    )
+    suspend fun markTaskCancelled(
+        taskId: String,
+        reason: String? = null,
+        updatedAt: Long = System.currentTimeMillis()
+    )
+
+    @Query(
+        "UPDATE channel_upload_tasks SET status = 'CANCELLED', errorMessage = :reason, updatedAt = :updatedAt " +
+            "WHERE batchId = :batchId AND status IN ('QUEUED', 'INITIALIZING', 'UPLOADING')"
+    )
+    suspend fun markBatchTasksCancelled(
+        batchId: String,
+        reason: String? = null,
         updatedAt: Long = System.currentTimeMillis()
     )
 
@@ -74,4 +110,16 @@ interface UploadDao {
             "(SELECT DISTINCT batchId FROM channel_upload_tasks WHERE status IN ('QUEUED', 'INITIALIZING', 'UPLOADING'))"
     )
     suspend fun clearCompletedBatches()
+}
+
+@Dao
+interface MetadataTemplateDao {
+    @Query("SELECT * FROM metadata_templates ORDER BY createdAt DESC")
+    fun observeAllTemplates(): Flow<List<MetadataTemplateEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertTemplate(template: MetadataTemplateEntity)
+
+    @Query("DELETE FROM metadata_templates WHERE id = :id")
+    suspend fun deleteTemplateById(id: String)
 }

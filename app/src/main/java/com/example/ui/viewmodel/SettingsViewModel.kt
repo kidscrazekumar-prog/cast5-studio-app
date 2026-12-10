@@ -55,7 +55,8 @@ data class SettingsUiState(
     val deleteAccountError: String? = null,
     val snackbarMessage: String? = null,
     val kaizenContributorNames: List<String> = emptyList(),
-    val kaizenShippedCount: Int = 0
+    val kaizenShippedCount: Int = 0,
+    val wifiOnlyUpload: Boolean = false
 )
 
 private data class SettingsInteractionState(
@@ -132,8 +133,9 @@ class SettingsViewModel(
         preferencesManager.languageFlow,
         ticketsFlow,
         kaizenSummaryFlow,
+        preferencesManager.wifiOnlyUploadFlow,
         interaction
-    ) { language, ticketsResult, kaizenSummary, draft ->
+    ) { language, ticketsResult, kaizenSummary, wifiOnly, draft ->
         val ticketsState = when (ticketsResult) {
             TicketsLoadResult.Loading -> SupportTicketsUiState.Loading
             is TicketsLoadResult.Loaded -> SupportTicketsUiState.Success(ticketsResult.tickets)
@@ -160,7 +162,8 @@ class SettingsViewModel(
             deleteAccountError = draft.deleteAccountError,
             snackbarMessage = draft.snackbarMessage,
             kaizenContributorNames = kaizenSummary.first,
-            kaizenShippedCount = kaizenSummary.second
+            kaizenShippedCount = kaizenSummary.second,
+            wifiOnlyUpload = wifiOnly
         )
     }.stateIn(
         scope = viewModelScope,
@@ -172,6 +175,12 @@ class SettingsViewModel(
             supportEmail = currentUser?.email.orEmpty()
         )
     )
+
+    fun toggleWifiOnlyUpload(enabled: Boolean) {
+        viewModelScope.launch {
+            preferencesManager.setWifiOnlyUpload(enabled)
+        }
+    }
 
     init {
         viewModelScope.launch {

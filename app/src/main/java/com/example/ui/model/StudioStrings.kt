@@ -343,4 +343,63 @@ data class StudioText(val lang: AppLanguage) {
         "ai_coach" -> "AI Coach"
         else -> if (hi) "अन्य" else "Other"
     }
+
+    // YouTube Shorts Mode & Video Aspect Detection
+    val uploadModeLabel get() = if (hi) "वीडियो फॉर्मेट (YouTube Short या सामान्य)" else "Video Format"
+    val modeStandardVideo get() = if (hi) "सामान्य वीडियो (16:9)" else "Standard Video"
+    val modeYoutubeShort get() = if (hi) "YouTube Short (#Shorts)" else "YouTube Short (#Shorts)"
+    val shortDetectedBadge get() = if (hi) "Short वीडियो मिला (9:16)" else "Short Detected"
+    val shortsBadgeLabel get() = "#Shorts"
+    val shortHelperNote get() = if (hi) "#Shorts टैग ऑटो-जुड़ेगा ताकि सभी चैनलों पर वीडियो YouTube Shorts फ़ीड में जाए।" else "Auto-adds #Shorts metadata so YouTube routes this upload to the Shorts feed."
+    val shortRatioWarning get() = if (hi) "सुझाव: YouTube Shorts के लिए वर्टिकल (9:16) या स्क्वेयर वीडियो सबसे बेहतर काम करता है।" else "Tip: Vertical (9:16) or square video is recommended for YouTube Shorts."
+    val shortDurationWarning get() = if (hi) "ध्यान दें: वीडियो 3 मिनट से लंबा है — YouTube इसे सामान्य वीडियो मान सकता है।" else "Note: Video exceeds 3 minutes — YouTube may classify it as standard long-form."
+
+    // Thumbnail Validation & Retry
+    fun thumbSpecsLabel(w: Int, h: Int, sizeStr: String) =
+        if (w > 0 && h > 0) "${w}×${h} • $sizeStr" else sizeStr
+    val thumbOverLimitNote get() = if (hi) "2 MB से बड़ा — अपलोड से पहले अपने-आप < 1.8 MB कंप्रेस होगा" else "Over 2 MB — auto-compresses under 1.8 MB before upload"
+    val thumbRatioWarning get() = if (hi) "सुझाव: 16:9 (1280×720) थंबनेल YouTube पर बिना कटे दिखता है।" else "Tip: 16:9 (1280×720) thumbnail avoids cropping on YouTube."
+    val retryThumbnailBtn get() = if (hi) "थंबनेल पुनः अपलोड" else "Retry Thumbnail"
+    val thumbRetryingMsg get() = if (hi) "थंबनेल दोबारा अपलोड हो रहा है..." else "Retrying thumbnail upload..."
+
+    // Draft Auto-Save & Metadata Templates
+    val draftAutoSavedBadge get() = if (hi) "ड्राफ्ट ऑटो-सेव ✓" else "Draft Auto-Saved ✓"
+    val clearDraftBtn get() = if (hi) "साफ़ करें" else "Reset Draft"
+    val templatesBtn get() = if (hi) "टेम्पलेट्स" else "Templates"
+    val templatesDialogTitle get() = if (hi) "मेटाडेटा टेम्पलेट्स" else "Metadata Templates"
+    val saveCurrentTemplateBtn get() = if (hi) "मौजूदा जानकारी टेम्पलेट में सेव करें" else "Save Current as Template"
+    val templateNameHint get() = if (hi) "टेम्पलेट नाम (जैसे Daily Shorts / Tech Review)" else "Template name (e.g. Daily Shorts)"
+    val saveTemplateBtn get() = if (hi) "टेम्पलेट सेव करें" else "Save Template"
+    val templateSavedMsg get() = if (hi) "टेम्पलेट सेव हो गया ✓" else "Template saved ✓"
+    val templateAppliedMsg get() = if (hi) "टेम्पलेट लागू हो गया!" else "Template applied!"
+    val noTemplatesYet get() = if (hi) "अभी कोई सेव किया टेम्पलेट नहीं है। ऊपर अपना पहला टेम्पलेट सेव करें।" else "No saved templates yet. Save your current title, description & tags above."
+
+    // Wi-Fi Only, Queue Cancel, Token Health Check, Duplicate Guard & Channel Suffix
+    val wifiOnlyTitle get() = if (hi) "केवल Wi-Fi से अपलोड करें" else "Upload on Wi-Fi Only"
+    val wifiOnlyDesc get() = if (hi) "चालू होने पर 5 चैनलों के बड़े अपलोड केवल Wi-Fi नेटवर्क पर चलेंगे (मोबाइल डेटा बचेगा)।" else "When enabled, large multi-channel uploads wait for an unmetered Wi-Fi connection."
+    val wifiOnlyChip get() = if (hi) "केवल Wi-Fi" else "Wi-Fi Only"
+    val cancelUploadBtn get() = if (hi) "रोकें" else "Cancel"
+    val cancelBatchDesc get() = if (hi) "सक्रिय अपलोड रद्द करें" else "Cancel active uploads"
+    val uploadCancelledMsg get() = if (hi) "अपलोड रद्द कर दिया गया।" else "Upload cancelled."
+
+    val checkingTokensMsg get() = if (hi) "चैनलों का लॉग-इन टोकन जाँचा जा रहा है..." else "Verifying channel tokens before staging..."
+    val tokenIssueTitle get() = if (hi) "चैनल टोकन री-ऑथ आवश्यक है" else "Channel Re-Auth Required"
+    fun tokenIssueDesc(channelList: String) = if (hi) {
+        "नीचे दिए चैनलों का YouTube टोकन एक्सपायर हो गया है। वीडियो कॉपी करने से पहले कृपया Channels टैब से 'Re-auth' करें:\n\n$channelList"
+    } else {
+        "The YouTube OAuth token expired for:\n\n$channelList\n\nPlease re-authorize them in Channels before uploading."
+    }
+
+    val duplicateTitle get() = if (hi) "मिलता-जुलता वीडियो पहले से अपलोड है" else "Possible Duplicate Broadcast"
+    fun duplicateDesc(videoTitle: String) = if (hi) {
+        "\"$videoTitle\" नाम और इसी फ़ाइल के साथ हाल ही में अपलोड हो चुका है। क्या आप इसे दोबारा अपलोड करना चाहते हैं?"
+    } else {
+        "A broadcast matching this video file and title (\"$videoTitle\") was already queued recently. Upload anyway?"
+    }
+    val uploadAnywayBtn get() = if (hi) "हाँ, फिर भी अपलोड करें" else "Upload Anyway"
+
+    val channelSuffixTitle get() = if (hi) "चैनल-विशेष टैग / लिंक" else "Channel Custom Suffix"
+    val channelSuffixHint get() = if (hi) "जैसे #MySecondChannel या Subscribe लिंक" else "e.g. #ChannelTwo or Subscribe CTA"
+    val editSuffixBtn get() = if (hi) "टैग" else "Suffix"
+    val saveLabel get() = if (hi) "सेव करें" else "Save"
 }

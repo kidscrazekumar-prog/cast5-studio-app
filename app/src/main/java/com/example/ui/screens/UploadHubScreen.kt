@@ -33,13 +33,17 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Bookmarks
 import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudUpload
+import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Smartphone
 import androidx.compose.material.icons.filled.VideoFile
+import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material.icons.outlined.Image
@@ -106,6 +110,8 @@ import coil.request.ImageRequest
 import com.example.R
 import com.example.ai.PreFlightEvaluation
 import com.example.data.local.ChannelEntity
+import com.example.data.local.MetadataTemplateEntity
+import com.example.ui.components.MetadataTemplatesDialog
 import com.example.ui.model.StudioText
 import com.example.ui.model.YOUTUBE_CATEGORIES
 import com.example.ui.theme.MonoMetricStyle
@@ -132,6 +138,15 @@ fun UploadHubScreen(
     onScheduledAtChange: (Long) -> Unit,
     onCategoryChange: (String) -> Unit,
     onMadeForKidsChange: (Boolean) -> Unit,
+    onShortModeChange: (Boolean) -> Unit,
+    onWifiOnlyChange: (Boolean) -> Unit,
+    onClearDraft: () -> Unit,
+    onSaveTemplate: (String) -> Unit,
+    onApplyTemplate: (MetadataTemplateEntity) -> Unit,
+    onDeleteTemplate: (String) -> Unit,
+    onDismissDuplicateWarning: () -> Unit,
+    onConfirmDuplicateUpload: () -> Unit,
+    onDismissExpiredTokenDialog: () -> Unit,
     onToggleChannel: (Int, Boolean) -> Unit,
     onOpenSlotLink: (Int) -> Unit,
     onNavigateToChannels: () -> Unit,
@@ -163,6 +178,7 @@ fun UploadHubScreen(
     val channelMap = remember(state.channels) { state.channels.associateBy { it.slotIndex } }
     val enabledCount = remember(state.channels) { state.channels.count { it.isEnabledForUpload } }
     var categoryExpanded by remember { mutableStateOf(false) }
+    var showTemplatesDialog by remember { mutableStateOf(false) }
 
     Box(
         modifier = modifier.fillMaxSize(),
@@ -386,10 +402,98 @@ fun UploadHubScreen(
                                     style = MonoMetricStyle,
                                     color = MaterialTheme.colorScheme.secondary
                                 )
+                                if (video.isAutoShortEligible) {
+                                    Surface(
+                                        shape = MaterialTheme.shapes.small,
+                                        color = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.16f)
+                                    ) {
+                                        Text(
+                                            text = "${text.shortDetectedBadge} (${video.width}×${video.height})",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.tertiary,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                }
                                 Text(
                                     text = text.changeVideo,
                                     style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // YouTube Shorts vs Standard Video Selector Card
+            item(key = "format_mode_selector", contentType = "format_mode") {
+                Card(
+                    shape = MaterialTheme.shapes.large,
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = text.uploadModeLabel,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            FilterChip(
+                                selected = !state.isShortMode,
+                                onClick = { onShortModeChange(false) },
+                                label = { Text(text.modeStandardVideo) },
+                                leadingIcon = {
+                                    Icon(Icons.Filled.Movie, contentDescription = null, modifier = Modifier.size(16.dp))
+                                },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("mode_standard_chip")
+                            )
+                            FilterChip(
+                                selected = state.isShortMode,
+                                onClick = { onShortModeChange(true) },
+                                label = { Text(text.modeYoutubeShort) },
+                                leadingIcon = {
+                                    Icon(Icons.Filled.Smartphone, contentDescription = null, modifier = Modifier.size(16.dp))
+                                },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.2f),
+                                    selectedLabelColor = MaterialTheme.colorScheme.tertiary
+                                ),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("mode_short_chip")
+                            )
+                        }
+                        if (state.isShortMode) {
+                            Text(
+                                text = text.shortHelperNote,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.tertiary
+                            )
+                            val picked = state.selectedVideo
+                            if (picked != null && picked.width > 0 && !picked.isPortraitOrSquare) {
+                                Text(
+                                    text = text.shortRatioWarning,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.secondary
+                                )
+                            }
+                            if (picked != null && picked.exceedsShortDuration) {
+                                Text(
+                                    text = text.shortDurationWarning,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.error
                                 )
                             }
                         }
@@ -402,6 +506,7 @@ fun UploadHubScreen(
                 CustomThumbnailCard(
                     thumb = state.selectedThumbnail,
                     thumbnailPreviewBitmap = state.thumbnailPreviewBitmap,
+                    isShortMode = state.isShortMode,
                     text = text,
                     onPickThumbnail = {
                         thumbnailPickerLauncher.launch(
@@ -425,11 +530,57 @@ fun UploadHubScreen(
                             .padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Text(
-                            text = text.videoDetailsSection,
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = text.videoDetailsSection,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (state.title.isNotBlank() || state.description.isNotBlank() || state.selectedVideo != null) {
+                                TextButton(
+                                    onClick = onClearDraft,
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                                    modifier = Modifier.testTag("clear_draft_button")
+                                ) {
+                                    Icon(Icons.Filled.DeleteSweep, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(text.clearDraftBtn)
+                                }
+                            }
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Surface(
+                                shape = MaterialTheme.shapes.small,
+                                color = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.14f)
+                            ) {
+                                Text(
+                                    text = text.draftAutoSavedBadge,
+                                    style = MonoMetricStyle,
+                                    color = MaterialTheme.colorScheme.tertiary,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                )
+                            }
+                            OutlinedButton(
+                                onClick = { showTemplatesDialog = true },
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                                modifier = Modifier
+                                    .height(36.dp)
+                                    .testTag("open_templates_button")
+                            ) {
+                                Icon(Icons.Filled.Bookmarks, contentDescription = null, modifier = Modifier.size(15.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("${text.templatesBtn} (${state.templates.size})")
+                            }
+                        }
 
                         val focusManager = LocalFocusManager.current
                         AdaptiveExpandingTextField(
@@ -596,6 +747,34 @@ fun UploadHubScreen(
                                 modifier = Modifier.testTag("made_for_kids_switch")
                             )
                         }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.weight(1f).padding(end = 12.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Wifi,
+                                    contentDescription = text.wifiOnlyChip,
+                                    tint = MaterialTheme.colorScheme.secondary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = text.wifiOnlyTitle,
+                                    style = MaterialTheme.typography.bodyMedium
+                                )
+                            }
+                            Switch(
+                                checked = state.wifiOnlyUpload,
+                                onCheckedChange = onWifiOnlyChange,
+                                modifier = Modifier.testTag("upload_wifi_only_switch")
+                            )
+                        }
                     }
                 }
             }
@@ -694,7 +873,7 @@ fun UploadHubScreen(
                             onStartUpload()
                         }
                     },
-                    enabled = !state.isStagingUpload,
+                    enabled = !state.isStagingUpload && !state.isCheckingTokens,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(56.dp)
@@ -705,14 +884,14 @@ fun UploadHubScreen(
                         contentColor = MaterialTheme.colorScheme.onPrimary
                     )
                 ) {
-                    if (state.isStagingUpload) {
+                    if (state.isCheckingTokens || state.isStagingUpload) {
                         CircularProgressIndicator(
                             modifier = Modifier.size(20.dp),
                             color = MaterialTheme.colorScheme.onPrimary,
                             strokeWidth = 2.dp
                         )
                         Spacer(Modifier.width(10.dp))
-                        Text(text.preparingVideo)
+                        Text(if (state.isCheckingTokens) text.checkingTokensMsg else text.preparingVideo)
                     } else {
                         Icon(Icons.Filled.CloudUpload, contentDescription = null)
                         Spacer(Modifier.width(10.dp))
@@ -726,12 +905,66 @@ fun UploadHubScreen(
             }
         }
     }
+
+    if (showTemplatesDialog) {
+        MetadataTemplatesDialog(
+            templates = state.templates,
+            text = text,
+            onSaveTemplate = onSaveTemplate,
+            onApplyTemplate = onApplyTemplate,
+            onDeleteTemplate = onDeleteTemplate,
+            onDismiss = { showTemplatesDialog = false }
+        )
+    }
+
+    if (state.showDuplicateWarning) {
+        AlertDialog(
+            onDismissRequest = onDismissDuplicateWarning,
+            title = { Text(text.duplicateTitle) },
+            text = { Text(text.duplicateDesc(state.title.ifBlank { state.selectedVideo?.displayName.orEmpty() })) },
+            confirmButton = {
+                Button(
+                    onClick = onConfirmDuplicateUpload,
+                    modifier = Modifier.height(48.dp)
+                ) {
+                    Text(text.uploadAnywayBtn)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = onDismissDuplicateWarning) {
+                    Text(text.cancel)
+                }
+            }
+        )
+    }
+
+    if (state.expiredTokenChannels.isNotEmpty()) {
+        val expiredListText = remember(state.expiredTokenChannels) {
+            state.expiredTokenChannels.joinToString("\n") { ch ->
+                "• Slot 0${ch.slotIndex}: ${ch.title} (${ch.accountEmail})"
+            }
+        }
+        AlertDialog(
+            onDismissRequest = onDismissExpiredTokenDialog,
+            title = { Text(text.tokenIssueTitle) },
+            text = { Text(text.tokenIssueDesc(expiredListText)) },
+            confirmButton = {
+                Button(
+                    onClick = onDismissExpiredTokenDialog,
+                    modifier = Modifier.height(48.dp)
+                ) {
+                    Text(text.goToChannels)
+                }
+            }
+        )
+    }
 }
 
 @Composable
 private fun CustomThumbnailCard(
     thumb: com.example.data.repository.PickedThumbnailMeta?,
     thumbnailPreviewBitmap: android.graphics.Bitmap?,
+    isShortMode: Boolean,
     text: StudioText,
     onPickThumbnail: () -> Unit,
     onClearThumbnail: () -> Unit
@@ -855,11 +1088,29 @@ private fun CustomThumbnailCard(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                        if (thumb.sizeBytes > 0L) {
+                        if (thumb.sizeBytes > 0L || thumb.width > 0) {
                             Text(
-                                text = formatFileSize(thumb.sizeBytes),
+                                text = text.thumbSpecsLabel(
+                                    thumb.width,
+                                    thumb.height,
+                                    if (thumb.sizeBytes > 0L) formatFileSize(thumb.sizeBytes) else ""
+                                ),
                                 style = MonoMetricStyle,
                                 color = MaterialTheme.colorScheme.secondary
+                            )
+                        }
+                        if (thumb.isOverTwoMb) {
+                            Text(
+                                text = text.thumbOverLimitNote,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.secondary
+                            )
+                        }
+                        if (!isShortMode && !thumb.isApproximately16By9) {
+                            Text(
+                                text = text.thumbRatioWarning,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.primary
                             )
                         }
                         Text(

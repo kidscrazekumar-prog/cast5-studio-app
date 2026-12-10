@@ -17,6 +17,12 @@ enum class UploadTaskStatus {
     CANCELLED
 }
 
+enum class ThumbnailUploadStatus {
+    NONE,
+    APPLIED,
+    FAILED
+}
+
 @Immutable
 @Entity(tableName = "upload_batches")
 data class UploadBatchEntity(
@@ -34,6 +40,7 @@ data class UploadBatchEntity(
     val madeForKids: Boolean,
     val publishAtEpochMs: Long? = null,
     val thumbnailLocalPath: String? = null,
+    val isShort: Boolean = false,
     val createdAt: Long = System.currentTimeMillis()
 )
 
@@ -63,6 +70,7 @@ data class ChannelUploadTaskEntity(
     val totalBytes: Long = 0L,
     val uploadedVideoId: String? = null,
     val errorMessage: String? = null,
+    val thumbnailStatus: String = ThumbnailUploadStatus.NONE.name,
     val updatedAt: Long = System.currentTimeMillis()
 )
 
@@ -74,4 +82,17 @@ data class UploadBatchWithTasks(
         entityColumn = "batchId"
     )
     val tasks: List<ChannelUploadTaskEntity>
+)
+
+@Immutable
+@Entity(tableName = "metadata_templates")
+data class MetadataTemplateEntity(
+    @PrimaryKey val id: String,
+    val name: String,
+    val titlePrefix: String,
+    val descriptionTemplate: String,
+    val tagsCsv: String,
+    val categoryId: String,
+    val isShort: Boolean = false,
+    val createdAt: Long = System.currentTimeMillis()
 )
