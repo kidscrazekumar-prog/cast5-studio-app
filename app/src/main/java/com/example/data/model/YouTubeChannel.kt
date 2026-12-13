@@ -10,6 +10,7 @@ data class YouTubeChannel(
     val handle: String,
     val description: String = "",
     val thumbnailUrl: String = "",
+    val viewCount: String = "0",
     val subscriberCount: String = "0",
     val videoCount: String = "0",
     val accountEmail: String = "",

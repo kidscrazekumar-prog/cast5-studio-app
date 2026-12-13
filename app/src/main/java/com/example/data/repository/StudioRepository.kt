@@ -140,6 +140,9 @@ class StudioRepository(
     suspend fun verifyAndRefreshTokens(slotIndices: List<Int>): List<YouTubeChannel> =
         channelRepository.verifyAndRefreshTokens(slotIndices)
 
+    suspend fun refreshAllChannelsMetadata(): Result<Int> =
+        channelRepository.refreshAllChannelsMetadata()
+
     suspend fun removeChannel(slotIndex: Int) {
         channelRepository.disconnectChannel(slotIndex)
     }
@@ -375,11 +378,12 @@ class StudioRepository(
 
     suspend fun retryTask(taskId: String) = withContext(Dispatchers.IO) {
         val task = uploadDao.getTaskById(taskId) ?: return@withContext
+        val hasCheckpoint = !task.resumableSessionUri.isNullOrBlank()
         uploadDao.updateTaskState(
             taskId = task.taskId,
             status = UploadTaskStatus.QUEUED.name,
-            progressPercent = 0,
-            uploadedBytes = 0L,
+            progressPercent = if (hasCheckpoint) task.progressPercent else 0,
+            uploadedBytes = if (hasCheckpoint) task.uploadedBytes else 0L,
             totalBytes = task.totalBytes,
             uploadedVideoId = null,
             errorMessage = null,

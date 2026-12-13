@@ -95,6 +95,7 @@ data class PreFlightEvaluation(
     val readyToBroadcast: Boolean,
     val recommendedPrivacy: String,
     val improvedTitle: String,
+    val thumbnailHookText: String = "",
     val suggestedTags: List<String>,
     val rankedChannels: List<RankedChannelFit>,
     val summaryNote: String
@@ -115,6 +116,7 @@ class PreFlightDecisionService {
                 description = "Recommended initial visibility status"
             ),
             "improvedTitle" to Schema.string(description = "An improved high-CTR YouTube title under 100 characters"),
+            "thumbnailHookText" to Schema.string(description = "Short 2 to 5 word bold text hook idea for the thumbnail cover"),
             "suggestedTags" to Schema.array(
                 items = Schema.string(),
                 description = "5 to 8 relevant YouTube discovery tags"
@@ -255,6 +257,7 @@ class PreFlightDecisionService {
             readyToBroadcast = json.optBoolean("readyToBroadcast", false),
             recommendedPrivacy = json.optString("recommendedPrivacy", currentPrivacy),
             improvedTitle = json.optString("improvedTitle", title).take(100),
+            thumbnailHookText = json.optString("thumbnailHookText", "").take(60),
             suggestedTags = suggestedTags,
             rankedChannels = rankedChannels,
             summaryNote = json.optString("summaryNote", "")

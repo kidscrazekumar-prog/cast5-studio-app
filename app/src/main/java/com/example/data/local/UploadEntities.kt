@@ -71,6 +71,7 @@ data class ChannelUploadTaskEntity(
     val uploadedVideoId: String? = null,
     val errorMessage: String? = null,
     val thumbnailStatus: String = ThumbnailUploadStatus.NONE.name,
+    val resumableSessionUri: String? = null,
     val updatedAt: Long = System.currentTimeMillis()
 )
 

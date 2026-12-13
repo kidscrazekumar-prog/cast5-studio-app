@@ -343,7 +343,7 @@ private fun ChannelSlotCard(
                                 )
                             }
                             Text(
-                                text = "${text.subscribersLabel(formatSubscriberCount(channel.subscriberCount))} • ${text.videoCountLabel(channel.videoCount)}",
+                                text = "${text.viewsCountLabel(formatSubscriberCount(channel.viewCount))} • ${text.subscribersLabel(formatSubscriberCount(channel.subscriberCount))} • ${text.videoCountLabel(channel.videoCount)}",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.secondary,
                                 maxLines = 1,

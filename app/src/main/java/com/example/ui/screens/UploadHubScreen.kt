@@ -517,6 +517,16 @@ fun UploadHubScreen(
                 )
             }
 
+            // Live YouTube Feed Preview Card
+            if (state.selectedVideo != null || state.title.isNotBlank() || state.thumbnailPreviewBitmap != null) {
+                item(key = "youtube_feed_preview", contentType = "feed_preview") {
+                    YouTubeFeedPreviewCard(
+                        state = state,
+                        text = text
+                    )
+                }
+            }
+
             // Shared Metadata Text Fields Card (split from controls for faster LazyColumn scroll frames)
             item(key = "metadata_text_fields", contentType = "metadata_fields") {
                 Card(
@@ -1153,6 +1163,165 @@ private fun CustomThumbnailCard(
 }
 
 @Composable
+private fun YouTubeFeedPreviewCard(
+    state: StudioUiState,
+    text: StudioText
+) {
+    val firstEnabledChannel = remember(state.channels) {
+        state.channels.firstOrNull { it.isEnabledForUpload } ?: state.channels.firstOrNull()
+    }
+    val previewBmp = state.thumbnailPreviewBitmap ?: state.videoPreviewBitmap
+    val displayTitle = state.title.trim().ifBlank { text.feedPreviewUntitled }
+    val durationLabel = remember(state.selectedVideo, state.isShortMode) {
+        when {
+            state.isShortMode -> text.shortsBadgeLabel
+            state.selectedVideo != null && state.selectedVideo.durationMs > 0L ->
+                formatDuration(state.selectedVideo.durationMs)
+            else -> "00:00"
+        }
+    }
+
+    Card(
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("youtube_feed_preview_card")
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = text.feedPreviewTitle,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Surface(
+                    shape = MaterialTheme.shapes.small,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh
+                ) {
+                    Text(
+                        text = state.privacyStatus.uppercase(),
+                        style = MonoMetricStyle,
+                        color = MaterialTheme.colorScheme.secondary,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                    )
+                }
+            }
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(176.dp)
+                    .clip(MaterialTheme.shapes.medium)
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                contentAlignment = Alignment.Center
+            ) {
+                if (previewBmp != null) {
+                    val img = remember(previewBmp) { previewBmp.asImageBitmap() }
+                    Image(
+                        bitmap = img,
+                        contentDescription = displayTitle,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else {
+                    Icon(
+                        imageVector = Icons.Filled.Movie,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(36.dp)
+                    )
+                }
+                Surface(
+                    shape = MaterialTheme.shapes.small,
+                    color = Color.Black.copy(alpha = 0.78f),
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(8.dp)
+                ) {
+                    Text(
+                        text = durationLabel,
+                        style = MonoMetricStyle,
+                        color = Color.White,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                val context = LocalContext.current
+                val avatarUrl = firstEnabledChannel?.thumbnailUrl.orEmpty()
+                if (avatarUrl.isNotBlank()) {
+                    val avatarReq = remember(context, avatarUrl) {
+                        ImageRequest.Builder(context)
+                            .data(avatarUrl)
+                            .size(96, 96)
+                            .crossfade(false)
+                            .build()
+                    }
+                    AsyncImage(
+                        model = avatarReq,
+                        contentDescription = firstEnabledChannel?.channelTitle,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                    )
+                } else {
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
+                        modifier = Modifier.size(34.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Filled.PlayArrow,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = if (state.isShortMode && !displayTitle.contains("#short", ignoreCase = true) && state.title.isNotBlank()) {
+                            "$displayTitle #Shorts"
+                        } else {
+                            displayTitle
+                        },
+                        style = MaterialTheme.typography.titleSmall,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = firstEnabledChannel?.channelTitle ?: text.feedPreviewChannelFallback,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun AdaptiveExpandingTextField(
     value: String,
     onValueChange: (String) -> Unit,
@@ -1523,6 +1692,24 @@ private fun AiPreFlightScorerCard(
                                     text = eval.improvedTitle,
                                     style = MaterialTheme.typography.bodyMedium
                                 )
+                            }
+                            if (eval.thumbnailHookText.isNotBlank()) {
+                                Text(
+                                    text = text.aiThumbnailHookLabel,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Surface(
+                                    shape = MaterialTheme.shapes.small,
+                                    color = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.14f)
+                                ) {
+                                    Text(
+                                        text = eval.thumbnailHookText,
+                                        style = MonoMetricStyle,
+                                        color = MaterialTheme.colorScheme.tertiary,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                    )
+                                }
                             }
                             if (eval.suggestedTags.isNotEmpty()) {
                                 Text(

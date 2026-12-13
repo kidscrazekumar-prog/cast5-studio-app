@@ -7,6 +7,9 @@ import com.example.data.local.ChannelDao
 import com.example.data.local.ChannelEntity
 import com.example.data.model.YouTubeChannel
 import com.example.data.network.YouTubeApiClient
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
@@ -34,6 +37,7 @@ class ChannelRepository(
                 channelHandle = profile.handle,
                 channelDescription = profile.description,
                 thumbnailUrl = profile.thumbnailUrl,
+                viewCount = profile.viewCount,
                 subscriberCount = profile.subscriberCount,
                 videoCount = profile.videoCount,
                 accountEmail = accountEmail.ifBlank { profile.handle },
@@ -67,6 +71,7 @@ class ChannelRepository(
                 channelHandle = profile.handle,
                 channelDescription = profile.description,
                 thumbnailUrl = profile.thumbnailUrl,
+                viewCount = profile.viewCount,
                 subscriberCount = profile.subscriberCount,
                 videoCount = profile.videoCount,
                 accessToken = activeToken,
@@ -75,6 +80,25 @@ class ChannelRepository(
             )
             channelDao.upsertChannel(updated)
             updated.toDomain()
+        }
+    }
+
+    suspend fun refreshAllChannelsMetadata(): Result<Int> {
+        val channels = channelDao.getAllChannelsOnce()
+        if (channels.isEmpty()) return Result.success(0)
+
+        val results = coroutineScope {
+            channels.map { ch ->
+                async { refreshChannelMetadata(ch.slotIndex) }
+            }.awaitAll()
+        }
+        val succeeded = results.count { it.isSuccess }
+        return if (succeeded > 0) {
+            Result.success(succeeded)
+        } else {
+            val firstError = results.firstNotNullOfOrNull { it.exceptionOrNull() }
+                ?: IllegalStateException("Unable to refresh channel stats.")
+            Result.failure(firstError)
         }
     }
 

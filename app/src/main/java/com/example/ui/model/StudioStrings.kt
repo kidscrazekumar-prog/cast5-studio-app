@@ -402,4 +402,55 @@ data class StudioText(val lang: AppLanguage) {
     val channelSuffixHint get() = if (hi) "जैसे #MySecondChannel या Subscribe लिंक" else "e.g. #ChannelTwo or Subscribe CTA"
     val editSuffixBtn get() = if (hi) "टैग" else "Suffix"
     val saveLabel get() = if (hi) "सेव करें" else "Save"
+
+    // Dashboard Views, Pull-to-Refresh & Daily API Quota
+    val kpiCombinedViews get() = if (hi) "कुल चैनल व्यूज़" else "Total Views"
+    fun viewsCountLabel(views: String) = if (hi) "$views व्यूज़" else "$views views"
+    val dashboardPullHint get() = if (hi) "रीफ़्रेश करने के लिए नीचे स्वाइप करें" else "Swipe down to refresh Studio stats"
+    fun dashboardSyncedToast(count: Int) = if (hi) {
+        if (count > 0) "$count चैनल के व्यूज़ और सब्सक्राइबर्स अपडेट हो गए ✓"
+        else "कोई जुड़ा हुआ YouTube चैनल नहीं मिला।"
+    } else {
+        if (count > 0) "Synced live views & subscribers across $count channels ✓"
+        else "No linked channels to refresh."
+    }
+    val quotaMeterTitle get() = if (hi) "आज का YouTube API कोटा" else "Daily YouTube API Quota"
+    fun quotaUsedSummary(used: Int, limit: Int) = if (hi) {
+        "$used / $limit यूनिट उपयोग"
+    } else {
+        "$used / $limit units used today"
+    }
+    fun quotaRemainingUploads(remaining: Int) = if (hi) {
+        "लगभग $remaining वीडियो अपलोड शेष"
+    } else {
+        "~$remaining video uploads remaining"
+    }
+    fun dashboardShortsChip(count: Int) = if (hi) "$count Shorts" else "$count Shorts"
+    fun dashboardScheduledChip(count: Int) = if (hi) "$count शेड्यूल्ड" else "$count Scheduled"
+
+    // Settings Default Privacy & Share Intent
+    val defaultPrivacyTitle get() = if (hi) "डिफ़ॉल्ट वीडियो प्राइवेसी" else "Default Video Visibility"
+    val defaultPrivacyDesc get() = if (hi) "नए वीडियो ड्राफ़्ट के लिए अपने-आप चुनी जाने वाली प्राइवेसी सेटिंग।" else "Automatically pre-selected visibility for every new upload draft."
+    val sharedVideoLoadedMsg get() = if (hi) "शेयर किया गया वीडियो अपलोड के लिए तैयार है ✓" else "Shared video loaded into Upload Hub ✓"
+
+    // Resumable Checkpoint & Queue Search / Filters / Copy Links
+    fun resumingCheckpointNote(percent: Int) = if (hi) {
+        "चेकपॉइंट सेव है ($percent%) — Retry पर यहीं से आगे बढ़ेगा"
+    } else {
+        "Checkpoint saved at $percent% — Retry resumes mid-file"
+    }
+    val queueSearchHint get() = if (hi) "टाइटल या चैनल खोजें..." else "Search by title or channel..."
+    val queueFilterAll get() = if (hi) "सभी" else "All"
+    val queueFilterActive get() = if (hi) "सक्रिय" else "Active"
+    val queueFilterFailed get() = if (hi) "विफल" else "Failed"
+    val queueFilterShorts get() = if (hi) "Shorts" else "Shorts"
+    val queueFilterEmpty get() = if (hi) "इस फ़िल्टर से मेल खाने वाला कोई अपलोड नहीं मिला।" else "No broadcasts match your search or filter."
+    val copyAllLinksBtn get() = if (hi) "सभी लिंक कॉपी करें" else "Copy All Links"
+    fun copiedAllLinksMsg(count: Int) = if (hi) "$count YouTube वीडियो लिंक कॉपी हो गए ✓" else "Copied $count YouTube video links ✓"
+
+    // YouTube Feed Preview & AI Thumbnail Hook
+    val feedPreviewTitle get() = if (hi) "YouTube फ़ीड प्रीव्यू" else "YouTube Feed Preview"
+    val feedPreviewUntitled get() = if (hi) "आपका वीडियो टाइटल यहाँ दिखेगा..." else "Your video title appears here..."
+    val feedPreviewChannelFallback get() = if (hi) "आपका YouTube चैनल" else "Your YouTube Channel"
+    val aiThumbnailHookLabel get() = if (hi) "थंबनेल टेक्स्ट हुक सुझाव" else "Thumbnail Visual Hook"
 }

@@ -15,6 +15,7 @@ import com.example.data.remote.UserFirebaseRepository
 import com.example.data.repository.StudioRepository
 import com.example.ui.model.StudioText
 import com.example.util.NetworkErrorHelper
+import com.example.util.UploadMetadataBuilder
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestoreException
@@ -29,6 +30,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.util.Calendar
 
 sealed interface KaizenListUiState {
     data object Loading : KaizenListUiState
@@ -40,12 +42,17 @@ sealed interface KaizenListUiState {
 data class StudioDashboardMetrics(
     val linkedChannelCount: Int = 0,
     val activeChannelCount: Int = 0,
+    val totalViews: Long = 0L,
     val totalSubscribers: Long = 0L,
     val totalChannelVideos: Long = 0L,
     val completedTasks: Int = 0,
     val activeTasks: Int = 0,
     val failedTasks: Int = 0,
-    val successRatePercent: Int? = null
+    val successRatePercent: Int? = null,
+    val shortsCount: Int = 0,
+    val scheduledBatchesCount: Int = 0,
+    val dailyQuotaUsedUnits: Int = 0,
+    val dailyQuotaLimitUnits: Int = UploadMetadataBuilder.DAILY_YOUTUBE_QUOTA_LIMIT
 )
 
 @Immutable
@@ -54,6 +61,7 @@ data class DashboardUiState(
     val channels: List<ChannelEntity> = emptyList(),
     val recentBatches: List<UploadBatchWithTasks> = emptyList(),
     val metrics: StudioDashboardMetrics = StudioDashboardMetrics(),
+    val isRefreshing: Boolean = false,
     val kaizenState: KaizenListUiState = KaizenListUiState.Loading,
     val contributorNames: List<String> = emptyList(),
     val shippedCount: Int = 0,
@@ -74,6 +82,7 @@ private data class KaizenDraftState(
     val proposedImprovement: String = "",
     val expectedBenefit: String = "",
     val isSubmitting: Boolean = false,
+    val isRefreshing: Boolean = false,
     val formError: String? = null,
     val snackbarMessage: String? = null
 )
@@ -152,15 +161,48 @@ class DashboardViewModel(
         val finished = completed + failed
         val rate = if (finished > 0) (completed * 100) / finished else null
 
+        val now = System.currentTimeMillis()
+        val todayMidnightMs = Calendar.getInstance().apply {
+            timeInMillis = now
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+
+        val todayTasks = batches
+            .filter { it.batch.createdAt >= todayMidnightMs }
+            .flatMap { it.tasks }
+        val todayUploadCount = todayTasks.count {
+            it.status != UploadTaskStatus.CANCELLED.name
+        }
+        val todayThumbsApplied = todayTasks.count {
+            it.thumbnailStatus == com.example.data.local.ThumbnailUploadStatus.APPLIED.name
+        }
+        val quotaUsed = UploadMetadataBuilder.computeDailyQuotaUnits(
+            videoUploadsCount = todayUploadCount,
+            thumbnailUploadsCount = todayThumbsApplied
+        )
+
+        val shortsCount = batches.count { it.batch.isShort }
+        val scheduledBatchesCount = batches.count { batchWithTasks ->
+            val publishAt = batchWithTasks.batch.publishAtEpochMs
+            publishAt != null && publishAt > now
+        }
+
         val metrics = StudioDashboardMetrics(
             linkedChannelCount = channels.size,
             activeChannelCount = channels.count { it.isEnabledForUpload },
+            totalViews = channels.sumOf { it.viewCount.toLongOrNull() ?: 0L },
             totalSubscribers = channels.sumOf { it.subscriberCount.toLongOrNull() ?: 0L },
             totalChannelVideos = channels.sumOf { it.videoCount.toLongOrNull() ?: 0L },
             completedTasks = completed,
             activeTasks = active,
             failedTasks = failed,
-            successRatePercent = rate
+            successRatePercent = rate,
+            shortsCount = shortsCount,
+            scheduledBatchesCount = scheduledBatchesCount,
+            dailyQuotaUsedUnits = quotaUsed
         )
 
         val kaizenUi = when (kaizenResult) {
@@ -183,6 +225,7 @@ class DashboardViewModel(
             channels = channels,
             recentBatches = batches.take(4),
             metrics = metrics,
+            isRefreshing = draft.isRefreshing,
             kaizenState = kaizenUi,
             contributorNames = orderedNames,
             shippedCount = reviewsList.count { it.status == "implemented" },
@@ -200,6 +243,39 @@ class DashboardViewModel(
         started = SharingStarted.WhileSubscribed(5000L),
         initialValue = DashboardUiState(kaizenFormName = initialUserName)
     )
+
+    fun refreshDashboard() {
+        val state = uiState.value
+        val lang = state.language
+        val text = StudioText(lang)
+        if (state.isRefreshing) return
+        if (!NetworkErrorHelper.isInternetAvailable(getApplication())) {
+            draftState.update { it.copy(snackbarMessage = NetworkErrorHelper.offlineMessage(lang)) }
+            return
+        }
+        viewModelScope.launch {
+            draftState.update { it.copy(isRefreshing = true) }
+            val result = studioRepository.refreshAllChannelsMetadata()
+            result.fold(
+                onSuccess = { count ->
+                    draftState.update {
+                        it.copy(
+                            isRefreshing = false,
+                            snackbarMessage = text.dashboardSyncedToast(count)
+                        )
+                    }
+                },
+                onFailure = { err ->
+                    draftState.update {
+                        it.copy(
+                            isRefreshing = false,
+                            snackbarMessage = NetworkErrorHelper.toFriendlyErrorMessage(err, lang)
+                        )
+                    }
+                }
+            )
+        }
+    }
 
     fun updateReviewerName(value: String) {
         draftState.update { it.copy(reviewerName = value.take(60), formError = null) }

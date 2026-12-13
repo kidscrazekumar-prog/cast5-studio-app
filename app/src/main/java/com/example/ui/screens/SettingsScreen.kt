@@ -80,6 +80,7 @@ fun SettingsScreen(
     onBack: () -> Unit,
     onToggleLanguage: () -> Unit,
     onToggleWifiOnly: (Boolean) -> Unit,
+    onDefaultPrivacyChange: (String) -> Unit,
     onSupportCategoryChange: (String) -> Unit,
     onSupportSubjectChange: (String) -> Unit,
     onSupportMessageChange: (String) -> Unit,
@@ -252,6 +253,34 @@ fun SettingsScreen(
                                 onCheckedChange = onToggleWifiOnly,
                                 modifier = Modifier.testTag("settings_wifi_only_switch")
                             )
+                        }
+
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(text = text.defaultPrivacyTitle, style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                text = text.defaultPrivacyDesc,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                listOf(
+                                    "private" to text.privacyPrivate,
+                                    "unlisted" to text.privacyUnlisted,
+                                    "public" to text.privacyPublic
+                                ).forEach { (key, label) ->
+                                    FilterChip(
+                                        selected = state.defaultPrivacy == key,
+                                        onClick = { onDefaultPrivacyChange(key) },
+                                        label = { Text(label) },
+                                        modifier = Modifier.testTag("settings_privacy_$key")
+                                    )
+                                }
+                            }
                         }
                     }
                 }

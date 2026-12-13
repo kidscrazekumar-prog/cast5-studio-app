@@ -1,11 +1,16 @@
 package com.example.ui.screens
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -23,27 +28,35 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.RocketLaunch
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -63,6 +76,14 @@ import com.example.ui.theme.MonoMetricStyle
 import com.example.ui.util.formatFileSize
 import com.example.ui.util.formatTimestamp
 
+private enum class QueueFilterMode {
+    ALL,
+    ACTIVE,
+    FAILED,
+    SHORTS
+}
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun QueueScreen(
     batches: List<UploadBatchWithTasks>,
@@ -73,8 +94,39 @@ fun QueueScreen(
     onCancelBatch: (String) -> Unit,
     onDeleteBatch: (String) -> Unit,
     onClearCompleted: () -> Unit,
+    onShowMessage: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
+    var searchQuery by remember { mutableStateOf("") }
+    var selectedFilter by remember { mutableStateOf(QueueFilterMode.ALL) }
+
+    val filteredBatches = remember(batches, searchQuery, selectedFilter) {
+        val cleanQuery = searchQuery.trim()
+        batches.filter { item ->
+            val matchesFilter = when (selectedFilter) {
+                QueueFilterMode.ALL -> true
+                QueueFilterMode.ACTIVE -> item.tasks.any {
+                    it.status == UploadTaskStatus.QUEUED.name ||
+                        it.status == UploadTaskStatus.INITIALIZING.name ||
+                        it.status == UploadTaskStatus.UPLOADING.name
+                }
+                QueueFilterMode.FAILED -> item.tasks.any {
+                    it.status == UploadTaskStatus.FAILED.name ||
+                        it.status == UploadTaskStatus.CANCELLED.name ||
+                        it.thumbnailStatus == ThumbnailUploadStatus.FAILED.name
+                }
+                QueueFilterMode.SHORTS -> item.batch.isShort
+            }
+            val matchesQuery = if (cleanQuery.isBlank()) {
+                true
+            } else {
+                item.batch.title.contains(cleanQuery, ignoreCase = true) ||
+                    item.tasks.any { it.channelTitle.contains(cleanQuery, ignoreCase = true) }
+            }
+            matchesFilter && matchesQuery
+        }
+    }
     Box(
         modifier = modifier.fillMaxSize(),
         contentAlignment = Alignment.TopCenter
@@ -148,20 +200,82 @@ fun QueueScreen(
                     }
                 }
             } else {
-                items(
-                    items = batches,
-                    key = { it.batch.batchId },
-                    contentType = { "batch" }
-                ) { batchWithTasks ->
-                    BatchCard(
-                        item = batchWithTasks,
-                        text = text,
-                        onRetryTask = onRetryTask,
-                        onRetryThumbnail = onRetryThumbnail,
-                        onCancelTask = onCancelTask,
-                        onCancelBatch = { onCancelBatch(batchWithTasks.batch.batchId) },
-                        onDeleteBatch = { onDeleteBatch(batchWithTasks.batch.batchId) }
-                    )
+                item(key = "search_and_filters", contentType = "filters") {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = searchQuery,
+                            onValueChange = { searchQuery = it },
+                            placeholder = { Text(text.queueSearchHint) },
+                            leadingIcon = { Icon(Icons.Filled.Search, contentDescription = text.queueSearchHint) },
+                            trailingIcon = {
+                                if (searchQuery.isNotEmpty()) {
+                                    IconButton(onClick = { searchQuery = "" }) {
+                                        Icon(Icons.Filled.Close, contentDescription = text.closeLabel)
+                                    }
+                                }
+                            },
+                            singleLine = true,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("queue_search_input")
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            listOf(
+                                QueueFilterMode.ALL to text.queueFilterAll,
+                                QueueFilterMode.ACTIVE to text.queueFilterActive,
+                                QueueFilterMode.FAILED to text.queueFilterFailed,
+                                QueueFilterMode.SHORTS to text.queueFilterShorts
+                            ).forEach { (mode, label) ->
+                                FilterChip(
+                                    selected = selectedFilter == mode,
+                                    onClick = { selectedFilter = mode },
+                                    label = { Text(label) },
+                                    modifier = Modifier.testTag("queue_filter_${mode.name.lowercase()}")
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (filteredBatches.isEmpty()) {
+                    item(key = "filter_empty", contentType = "empty") {
+                        Card(
+                            shape = MaterialTheme.shapes.large,
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = text.queueFilterEmpty,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(20.dp)
+                            )
+                        }
+                    }
+                } else {
+                    items(
+                        items = filteredBatches,
+                        key = { it.batch.batchId },
+                        contentType = { "batch" }
+                    ) { batchWithTasks ->
+                        BatchCard(
+                            item = batchWithTasks,
+                            text = text,
+                            onRetryTask = onRetryTask,
+                            onRetryThumbnail = onRetryThumbnail,
+                            onCancelTask = onCancelTask,
+                            onCancelBatch = { onCancelBatch(batchWithTasks.batch.batchId) },
+                            onDeleteBatch = { onDeleteBatch(batchWithTasks.batch.batchId) },
+                            onCopyAllLinks = { linksText, count ->
+                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                clipboard.setPrimaryClip(ClipData.newPlainText("YouTube Links", linksText))
+                                onShowMessage(text.copiedAllLinksMsg(count))
+                            }
+                        )
+                    }
                 }
             }
         }
@@ -176,7 +290,8 @@ private fun BatchCard(
     onRetryThumbnail: (String) -> Unit,
     onCancelTask: (String) -> Unit,
     onCancelBatch: () -> Unit,
-    onDeleteBatch: () -> Unit
+    onDeleteBatch: () -> Unit,
+    onCopyAllLinks: (String, Int) -> Unit
 ) {
     val batch = item.batch
     val sortedTasks = remember(item.tasks) { item.tasks.sortedBy { it.slotIndex } }
@@ -188,6 +303,13 @@ private fun BatchCard(
             it.status == UploadTaskStatus.QUEUED.name ||
                 it.status == UploadTaskStatus.INITIALIZING.name ||
                 it.status == UploadTaskStatus.UPLOADING.name
+        }
+    }
+    val completedLinks = remember(sortedTasks) {
+        sortedTasks.filter {
+            it.status == UploadTaskStatus.COMPLETED.name &&
+                !it.uploadedVideoId.isNullOrBlank() &&
+                it.uploadedVideoId != "uploaded"
         }
     }
 
@@ -332,6 +454,25 @@ private fun BatchCard(
                         onRetryThumbnail = { onRetryThumbnail(task.taskId) },
                         onCancel = { onCancelTask(task.taskId) }
                     )
+                }
+            }
+
+            if (completedLinks.isNotEmpty()) {
+                OutlinedButton(
+                    onClick = {
+                        val formatted = completedLinks.joinToString("\n") { t ->
+                            "${t.channelTitle}: https://youtu.be/${t.uploadedVideoId}"
+                        }
+                        onCopyAllLinks(formatted, completedLinks.size)
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(44.dp)
+                        .testTag("copy_all_links_${batch.batchId}")
+                ) {
+                    Icon(Icons.Filled.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("${text.copyAllLinksBtn} (${completedLinks.size})")
                 }
             }
         }
@@ -521,6 +662,17 @@ private fun ChannelTaskRow(
                         .clip(MaterialTheme.shapes.small),
                     color = MaterialTheme.colorScheme.secondary,
                     trackColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f)
+                )
+            }
+
+            if ((statusEnum == UploadTaskStatus.FAILED || statusEnum == UploadTaskStatus.CANCELLED) &&
+                !task.resumableSessionUri.isNullOrBlank() &&
+                task.progressPercent > 0
+            ) {
+                Text(
+                    text = text.resumingCheckpointNote(task.progressPercent),
+                    style = MonoMetricStyle,
+                    color = MaterialTheme.colorScheme.tertiary
                 )
             }
 

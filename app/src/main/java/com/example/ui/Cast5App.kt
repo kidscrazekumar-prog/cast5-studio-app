@@ -1,7 +1,7 @@
 package com.example.ui
 
 import android.app.Application
-import android.content.Context
+import android.net.Uri
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -96,6 +96,7 @@ import com.example.ui.viewmodel.StudioViewModel
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -117,7 +118,10 @@ private data class StudioNavItem(
 )
 
 @Composable
-fun Cast5App() {
+fun Cast5App(
+    sharedVideoUriFlow: StateFlow<Uri?> = remember { MutableStateFlow(null) },
+    onConsumeSharedVideoUri: () -> Unit = {}
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val prefs = remember(context) { context.appContainer().preferencesManager }
@@ -160,6 +164,8 @@ fun Cast5App() {
                 app = app,
                 factory = factory,
                 studioViewModel = studioViewModel,
+                sharedVideoUriFlow = sharedVideoUriFlow,
+                onConsumeSharedVideoUri = onConsumeSharedVideoUri,
                 onSignOut = {
                     val cm = CredentialManager.create(context)
                     signOutUser(credentialManager = cm, scope = scope)
@@ -175,6 +181,8 @@ private fun Cast5StudioHome(
     app: Application,
     factory: ViewModelProvider.Factory,
     studioViewModel: StudioViewModel,
+    sharedVideoUriFlow: StateFlow<Uri?>,
+    onConsumeSharedVideoUri: () -> Unit,
     onSignOut: () -> Unit
 ) {
     val language by studioViewModel.languageFlow.collectAsStateWithLifecycle()
@@ -206,6 +214,16 @@ private fun Cast5StudioHome(
                 launchSingleTop = true
                 restoreState = true
             }
+        }
+    }
+
+    val sharedVideoUri by sharedVideoUriFlow.collectAsStateWithLifecycle()
+    LaunchedEffect(sharedVideoUri) {
+        val incomingUri = sharedVideoUri
+        if (incomingUri != null) {
+            studioViewModel.onVideoPicked(incomingUri, fromShareSheet = true)
+            navigateTo(ROUTE_UPLOAD)
+            onConsumeSharedVideoUri()
         }
     }
 
@@ -266,7 +284,7 @@ private fun Cast5StudioHome(
                             UploadHubScreen(
                                 state = state,
                                 text = text,
-                                onVideoPicked = studioViewModel::onVideoPicked,
+                                onVideoPicked = { uri -> studioViewModel.onVideoPicked(uri) },
                                 onThumbnailPicked = studioViewModel::onThumbnailPicked,
                                 onClearThumbnail = studioViewModel::clearThumbnail,
                                 onTitleChange = studioViewModel::updateTitle,
@@ -333,6 +351,7 @@ private fun Cast5StudioHome(
                             DashboardScreen(
                                 state = dashboardState,
                                 text = text,
+                                onRefresh = dashboardViewModel::refreshDashboard,
                                 onNavigateToChannels = { navigateTo(ROUTE_CHANNELS) },
                                 onNavigateToQueue = { navigateTo(ROUTE_QUEUE) },
                                 onKaizenNameChange = dashboardViewModel::updateReviewerName,
@@ -392,7 +411,8 @@ private fun Cast5StudioHome(
                                 onCancelTask = studioViewModel::cancelTask,
                                 onCancelBatch = studioViewModel::cancelBatch,
                                 onDeleteBatch = studioViewModel::deleteBatch,
-                                onClearCompleted = studioViewModel::clearCompletedBatches
+                                onClearCompleted = studioViewModel::clearCompletedBatches,
+                                onShowMessage = studioViewModel::showMessage
                             )
                         }
                         composable(ROUTE_COACH) {
@@ -441,6 +461,7 @@ private fun Cast5StudioHome(
                                 onBack = { navController.popBackStack() },
                                 onToggleLanguage = studioViewModel::toggleLanguage,
                                 onToggleWifiOnly = settingsViewModel::toggleWifiOnlyUpload,
+                                onDefaultPrivacyChange = settingsViewModel::updateDefaultPrivacy,
                                 onSupportCategoryChange = settingsViewModel::updateSupportCategory,
                                 onSupportSubjectChange = settingsViewModel::updateSupportSubject,
                                 onSupportMessageChange = settingsViewModel::updateSupportMessage,

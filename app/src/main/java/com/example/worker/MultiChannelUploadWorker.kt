@@ -165,11 +165,16 @@ class MultiChannelUploadWorker(
                         return@async
                     }
 
+                    val hasResumeUri = !task.resumableSessionUri.isNullOrBlank()
+                    val initialPct = if (hasResumeUri) task.progressPercent else 0
+                    val initialBytes = if (hasResumeUri) task.uploadedBytes else 0L
+                    channelProgress[task.taskId] = initialPct
+
                     uploadDao.updateTaskState(
                         taskId = task.taskId,
                         status = UploadTaskStatus.INITIALIZING.name,
-                        progressPercent = 0,
-                        uploadedBytes = 0L,
+                        progressPercent = initialPct,
+                        uploadedBytes = initialBytes,
                         totalBytes = batch.fileSizeBytes,
                         uploadedVideoId = null,
                         errorMessage = null,
@@ -191,7 +196,8 @@ class MultiChannelUploadWorker(
                         if (epoch > System.currentTimeMillis()) formatIso8601Utc(epoch) else null
                     }
                     var lastReportTime = 0L
-                    var lastReportedPercent = -1
+                    var lastReportedPercent = initialPct
+                    var latestUploadedBytes = initialBytes
                     val result = apiClient.uploadVideoResumable(
                         accessToken = activeToken,
                         videoFile = videoFile,
@@ -203,10 +209,15 @@ class MultiChannelUploadWorker(
                         privacyStatus = batch.privacyStatus,
                         madeForKids = batch.madeForKids,
                         publishAt = publishAtIso,
+                        existingSessionUri = task.resumableSessionUri,
+                        onSessionCreated = { sessionUri ->
+                            uploadDao.updateSessionUri(task.taskId, sessionUri)
+                        },
                         shouldCancel = {
                             uploadDao.getTaskById(task.taskId)?.status == UploadTaskStatus.CANCELLED.name
                         },
                         onProgress = { uploadedBytes, totalBytes, percent ->
+                            latestUploadedBytes = uploadedBytes
                             val now = System.currentTimeMillis()
                             val shouldPersist = percent == 100 ||
                                 (now - lastReportTime >= 900L && percent != lastReportedPercent)
@@ -269,6 +280,7 @@ class MultiChannelUploadWorker(
                                 }
                             }
                             channelProgress[task.taskId] = 100
+                            uploadDao.updateSessionUri(task.taskId, null)
                             uploadDao.updateTaskState(
                                 taskId = task.taskId,
                                 status = UploadTaskStatus.COMPLETED.name,
@@ -283,11 +295,12 @@ class MultiChannelUploadWorker(
                         onFailure = { err ->
                             val isCancelled = err is YouTubeApiException && err.httpCode == 499 ||
                                 uploadDao.getTaskById(task.taskId)?.status == UploadTaskStatus.CANCELLED.name
+                            val savedPct = channelProgress[task.taskId] ?: initialPct
                             uploadDao.updateTaskState(
                                 taskId = task.taskId,
                                 status = if (isCancelled) UploadTaskStatus.CANCELLED.name else UploadTaskStatus.FAILED.name,
-                                progressPercent = channelProgress[task.taskId] ?: 0,
-                                uploadedBytes = 0L,
+                                progressPercent = savedPct,
+                                uploadedBytes = latestUploadedBytes,
                                 totalBytes = batch.fileSizeBytes,
                                 uploadedVideoId = null,
                                 errorMessage = if (isCancelled) "Cancelled by user" else (err.message ?: "Upload failed"),

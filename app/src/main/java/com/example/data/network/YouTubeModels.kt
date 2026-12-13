@@ -37,6 +37,7 @@ data class YouTubeThumbnail(
 
 @JsonClass(generateAdapter = true)
 data class YouTubeChannelStatistics(
+    val viewCount: String? = null,
     val subscriberCount: String? = null,
     val videoCount: String? = null
 )
@@ -85,6 +86,7 @@ data class YouTubeChannelProfile(
     val handle: String,
     val description: String,
     val thumbnailUrl: String,
+    val viewCount: String = "0",
     val subscriberCount: String,
     val videoCount: String
 )

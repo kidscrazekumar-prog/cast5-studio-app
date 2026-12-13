@@ -80,6 +80,16 @@ interface UploadDao {
     )
 
     @Query(
+        "UPDATE channel_upload_tasks SET resumableSessionUri = :sessionUri, updatedAt = :updatedAt " +
+            "WHERE taskId = :taskId"
+    )
+    suspend fun updateSessionUri(
+        taskId: String,
+        sessionUri: String?,
+        updatedAt: Long = System.currentTimeMillis()
+    )
+
+    @Query(
         "UPDATE channel_upload_tasks SET status = 'CANCELLED', errorMessage = :reason, updatedAt = :updatedAt " +
             "WHERE taskId = :taskId AND status IN ('QUEUED', 'INITIALIZING', 'UPLOADING')"
     )

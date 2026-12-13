@@ -64,4 +64,26 @@ object UploadMetadataBuilder {
             tags = effectiveTags
         )
     }
+
+    const val DAILY_YOUTUBE_QUOTA_LIMIT = 10_000
+    const val VIDEO_UPLOAD_QUOTA_COST = 1_600
+    const val THUMBNAIL_UPLOAD_QUOTA_COST = 50
+
+    fun computeDailyQuotaUnits(
+        videoUploadsCount: Int,
+        thumbnailUploadsCount: Int
+    ): Int {
+        val videos = videoUploadsCount.coerceAtLeast(0)
+        val thumbs = thumbnailUploadsCount.coerceAtLeast(0)
+        return videos * VIDEO_UPLOAD_QUOTA_COST + thumbs * THUMBNAIL_UPLOAD_QUOTA_COST
+    }
+
+    fun parseResumableNextOffset(rangeHeader: String?, fallbackOffset: Long): Long {
+        if (rangeHeader.isNullOrBlank()) return fallbackOffset
+        // Format: "bytes=0-1048575"
+        val dashIdx = rangeHeader.indexOf('-')
+        if (dashIdx == -1) return fallbackOffset
+        val endByte = rangeHeader.substring(dashIdx + 1).trim().toLongOrNull() ?: return fallbackOffset
+        return (endByte + 1L).coerceAtLeast(0L)
+    }
 }

@@ -23,23 +23,28 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CloudDone
+import androidx.compose.material.icons.filled.DataUsage
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.TipsAndUpdates
 import androidx.compose.material.icons.filled.TrendingUp
 import androidx.compose.material.icons.filled.Tv
+import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.WorkspacePremium
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -69,11 +74,14 @@ import com.example.ui.util.formatTimestamp
 import com.example.ui.viewmodel.DashboardUiState
 import com.example.ui.viewmodel.KaizenListUiState
 
-@OptIn(ExperimentalLayoutApi::class)
+import com.example.util.UploadMetadataBuilder
+
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun DashboardScreen(
     state: DashboardUiState,
     text: StudioText,
+    onRefresh: () -> Unit,
     onNavigateToChannels: () -> Unit,
     onNavigateToQueue: () -> Unit,
     onKaizenNameChange: (String) -> Unit,
@@ -92,81 +100,201 @@ fun DashboardScreen(
     var showKaizenCreditsDialog by remember { mutableStateOf(false) }
     var pendingShipReview by remember { mutableStateOf<KaizenReview?>(null) }
 
-    Box(
-        modifier = modifier.fillMaxSize(),
-        contentAlignment = Alignment.TopCenter
+    PullToRefreshBox(
+        isRefreshing = state.isRefreshing,
+        onRefresh = onRefresh,
+        modifier = modifier
+            .fillMaxSize()
+            .testTag("dashboard_pull_to_refresh")
     ) {
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .widthIn(max = 720.dp),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+        Box(
+            modifier = Modifier.fillMaxSize(),
+            contentAlignment = Alignment.TopCenter
         ) {
-            // Header
-            item(key = "header", contentType = "header") {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(
-                        text = text.dashboardTitle,
-                        style = MaterialTheme.typography.headlineSmall
-                    )
-                    Text(
-                        text = text.dashboardSubtitle,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .widthIn(max = 720.dp),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                // Header
+                item(key = "header", contentType = "header") {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                            text = text.dashboardTitle,
+                            style = MaterialTheme.typography.headlineSmall
+                        )
+                        Text(
+                            text = text.dashboardSubtitle,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = text.dashboardPullHint,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.secondary
+                        )
+                    }
                 }
-            }
 
-            // 2x2 Real Metrics KPI Grid
-            item(key = "kpi_grid", contentType = "kpi_grid") {
-                val metrics = state.metrics
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        DashboardKpiCard(
-                            title = text.kpiLinkedChannels,
-                            value = "${metrics.linkedChannelCount}/5",
-                            subtitle = "${metrics.activeChannelCount} ${text.autoUploadOn}",
-                            icon = Icons.Filled.Tv,
-                            accentColor = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.weight(1f)
-                        )
-                        DashboardKpiCard(
-                            title = text.kpiCombinedSubs,
-                            value = formatSubscriberCount(metrics.totalSubscribers.toString()),
-                            subtitle = text.videoCountLabel(metrics.totalChannelVideos.toString()),
-                            icon = Icons.Filled.Groups,
-                            accentColor = MaterialTheme.colorScheme.secondary,
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        DashboardKpiCard(
-                            title = text.kpiPublishedUploads,
-                            value = "${metrics.completedTasks}",
-                            subtitle = "${text.kpiActiveNow}: ${metrics.activeTasks}",
-                            icon = Icons.Filled.CloudDone,
-                            accentColor = MaterialTheme.colorScheme.tertiary,
-                            modifier = Modifier.weight(1f)
-                        )
-                        DashboardKpiCard(
-                            title = text.kpiSuccessRate,
-                            value = metrics.successRatePercent?.let { "$it%" } ?: "—",
-                            subtitle = if (metrics.failedTasks > 0) "${metrics.failedTasks} ${text.statusFailed}"
-                            else text.statusCompleted,
-                            icon = Icons.Filled.TrendingUp,
-                            accentColor = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.weight(1f)
-                        )
+                // Real Metrics KPI Grid (Views, Subscribers, Channels, Uploads, Success Rate)
+                item(key = "kpi_grid", contentType = "kpi_grid") {
+                    val metrics = state.metrics
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            DashboardKpiCard(
+                                title = text.kpiCombinedViews,
+                                value = formatSubscriberCount(metrics.totalViews.toString()),
+                                subtitle = text.videoCountLabel(metrics.totalChannelVideos.toString()),
+                                icon = Icons.Filled.Visibility,
+                                accentColor = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.weight(1f)
+                            )
+                            DashboardKpiCard(
+                                title = text.kpiCombinedSubs,
+                                value = formatSubscriberCount(metrics.totalSubscribers.toString()),
+                                subtitle = "${metrics.linkedChannelCount}/5 ${text.tabChannels}",
+                                icon = Icons.Filled.Groups,
+                                accentColor = MaterialTheme.colorScheme.secondary,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            DashboardKpiCard(
+                                title = text.kpiPublishedUploads,
+                                value = "${metrics.completedTasks}",
+                                subtitle = "${text.kpiActiveNow}: ${metrics.activeTasks}",
+                                icon = Icons.Filled.CloudDone,
+                                accentColor = MaterialTheme.colorScheme.tertiary,
+                                modifier = Modifier.weight(1f)
+                            )
+                            DashboardKpiCard(
+                                title = text.kpiSuccessRate,
+                                value = metrics.successRatePercent?.let { "$it%" } ?: "—",
+                                subtitle = if (metrics.failedTasks > 0) "${metrics.failedTasks} ${text.statusFailed}"
+                                else "${metrics.activeChannelCount}/5 ${text.autoUploadOn}",
+                                icon = Icons.Filled.TrendingUp,
+                                accentColor = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
                     }
                 }
-            }
+
+                // Daily YouTube API Quota Meter & Broadcast Breakdown
+                item(key = "quota_meter", contentType = "quota_meter") {
+                    val metrics = state.metrics
+                    val quotaFraction = (metrics.dailyQuotaUsedUnits.toFloat() /
+                        metrics.dailyQuotaLimitUnits.coerceAtLeast(1).toFloat()).coerceIn(0f, 1f)
+                    val remainingUnits = (metrics.dailyQuotaLimitUnits - metrics.dailyQuotaUsedUnits)
+                        .coerceAtLeast(0)
+                    val remainingUploads = remainingUnits / UploadMetadataBuilder.VIDEO_UPLOAD_QUOTA_COST
+
+                    Card(
+                        shape = MaterialTheme.shapes.large,
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("dashboard_quota_card")
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.DataUsage,
+                                        contentDescription = text.quotaMeterTitle,
+                                        tint = MaterialTheme.colorScheme.secondary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Text(
+                                        text = text.quotaMeterTitle,
+                                        style = MaterialTheme.typography.titleSmall
+                                    )
+                                }
+                                Text(
+                                    text = text.quotaUsedSummary(
+                                        metrics.dailyQuotaUsedUnits,
+                                        metrics.dailyQuotaLimitUnits
+                                    ),
+                                    style = MonoMetricStyle,
+                                    color = if (quotaFraction >= 0.85f) MaterialTheme.colorScheme.error
+                                    else MaterialTheme.colorScheme.secondary
+                                )
+                            }
+
+                            LinearProgressIndicator(
+                                progress = { quotaFraction },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(7.dp)
+                                    .clip(MaterialTheme.shapes.small),
+                                color = if (quotaFraction >= 0.85f) MaterialTheme.colorScheme.error
+                                else MaterialTheme.colorScheme.tertiary,
+                                trackColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)
+                            )
+
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Surface(
+                                    shape = MaterialTheme.shapes.small,
+                                    color = MaterialTheme.colorScheme.surfaceContainerHigh
+                                ) {
+                                    Text(
+                                        text = text.quotaRemainingUploads(remainingUploads),
+                                        style = MonoMetricStyle,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                    )
+                                }
+                                Surface(
+                                    shape = MaterialTheme.shapes.small,
+                                    color = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.14f)
+                                ) {
+                                    Text(
+                                        text = text.dashboardShortsChip(metrics.shortsCount),
+                                        style = MonoMetricStyle,
+                                        color = MaterialTheme.colorScheme.tertiary,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                    )
+                                }
+                                if (metrics.scheduledBatchesCount > 0) {
+                                    Surface(
+                                        shape = MaterialTheme.shapes.small,
+                                        color = MaterialTheme.colorScheme.secondary.copy(alpha = 0.14f)
+                                    ) {
+                                        Text(
+                                            text = text.dashboardScheduledChip(metrics.scheduledBatchesCount),
+                                            style = MonoMetricStyle,
+                                            color = MaterialTheme.colorScheme.secondary,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
 
             // Industry-Style Kaizen Hub & Dynamic Contributor Credits Button
             item(key = "kaizen_hub", contentType = "kaizen_hub") {
@@ -399,9 +527,11 @@ fun DashboardScreen(
                                                 overflow = TextOverflow.Ellipsis
                                             )
                                             Text(
-                                                text = "${formatSubscriberCount(ch.subscriberCount)} • ${text.videoCountLabel(ch.videoCount)}",
+                                                text = "${text.viewsCountLabel(formatSubscriberCount(ch.viewCount))} • ${text.subscribersLabel(formatSubscriberCount(ch.subscriberCount))} • ${text.videoCountLabel(ch.videoCount)}",
                                                 style = MonoMetricStyle,
-                                                color = MaterialTheme.colorScheme.secondary
+                                                color = MaterialTheme.colorScheme.secondary,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
                                             )
                                         }
                                         Text(
@@ -516,6 +646,7 @@ fun DashboardScreen(
 
             item(key = "bottom_spacer", contentType = "spacer") { Spacer(Modifier.height(12.dp)) }
         }
+    }
     }
 
     if (showKaizenSubmitDialog) {

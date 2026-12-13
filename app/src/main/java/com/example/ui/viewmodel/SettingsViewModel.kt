@@ -56,7 +56,8 @@ data class SettingsUiState(
     val snackbarMessage: String? = null,
     val kaizenContributorNames: List<String> = emptyList(),
     val kaizenShippedCount: Int = 0,
-    val wifiOnlyUpload: Boolean = false
+    val wifiOnlyUpload: Boolean = false,
+    val defaultPrivacy: String = "private"
 )
 
 private data class SettingsInteractionState(
@@ -129,13 +130,21 @@ class SettingsViewModel(
                 initialValue = emptyList<String>() to 0
             )
 
-    val uiState: StateFlow<SettingsUiState> = combine(
+    private val preferencesGroupFlow = combine(
         preferencesManager.languageFlow,
+        preferencesManager.wifiOnlyUploadFlow,
+        preferencesManager.defaultPrivacyFlow
+    ) { language, wifiOnly, defaultPrivacy ->
+        Triple(language, wifiOnly, defaultPrivacy)
+    }
+
+    val uiState: StateFlow<SettingsUiState> = combine(
+        preferencesGroupFlow,
         ticketsFlow,
         kaizenSummaryFlow,
-        preferencesManager.wifiOnlyUploadFlow,
         interaction
-    ) { language, ticketsResult, kaizenSummary, wifiOnly, draft ->
+    ) { prefs, ticketsResult, kaizenSummary, draft ->
+        val (language, wifiOnly, defaultPrivacy) = prefs
         val ticketsState = when (ticketsResult) {
             TicketsLoadResult.Loading -> SupportTicketsUiState.Loading
             is TicketsLoadResult.Loaded -> SupportTicketsUiState.Success(ticketsResult.tickets)
@@ -163,7 +172,8 @@ class SettingsViewModel(
             snackbarMessage = draft.snackbarMessage,
             kaizenContributorNames = kaizenSummary.first,
             kaizenShippedCount = kaizenSummary.second,
-            wifiOnlyUpload = wifiOnly
+            wifiOnlyUpload = wifiOnly,
+            defaultPrivacy = defaultPrivacy
         )
     }.stateIn(
         scope = viewModelScope,
@@ -179,6 +189,12 @@ class SettingsViewModel(
     fun toggleWifiOnlyUpload(enabled: Boolean) {
         viewModelScope.launch {
             preferencesManager.setWifiOnlyUpload(enabled)
+        }
+    }
+
+    fun updateDefaultPrivacy(privacy: String) {
+        viewModelScope.launch {
+            preferencesManager.setDefaultPrivacy(privacy)
         }
     }
 

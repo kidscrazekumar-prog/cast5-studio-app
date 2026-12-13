@@ -36,6 +36,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -204,6 +205,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     init {
         viewModelScope.launch {
             // Restore last auto-saved draft cleanly before starting debounced draft saving
+            val defaultPrivacy = runCatching { repository.defaultPrivacyFlow.first() }.getOrDefault("private")
             val saved = runCatching { repository.readSavedDraft() }.getOrDefault(SavedDraft())
             if (saved.hasContent) {
                 val restoredVideoUri = saved.videoUriString?.let { runCatching { Uri.parse(it) }.getOrNull() }
@@ -237,6 +239,12 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                         isShortMode = saved.isShortMode,
                         hasSavedDraftRestored = true
                     )
+                }
+            } else {
+                draftState.update { current ->
+                    if (!current.hasSavedDraftRestored && current.title.isBlank() && current.selectedVideo == null) {
+                        current.copy(privacyStatus = defaultPrivacy)
+                    } else current
                 }
             }
 
@@ -285,7 +293,8 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    fun onVideoPicked(uri: Uri) {
+    fun onVideoPicked(uri: Uri, fromShareSheet: Boolean = false) {
+        val text = StudioText(uiState.value.language)
         viewModelScope.launch {
             val result = repository.inspectVideoUri(uri)
             result.onSuccess { meta ->
@@ -301,7 +310,8 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                         videoPreviewBitmap = thumb,
                         title = current.title.ifBlank { autoTitle },
                         isShortMode = meta.isAutoShortEligible || current.isShortMode,
-                        showDuplicateWarning = false
+                        showDuplicateWarning = false,
+                        snackbarMessage = if (fromShareSheet) text.sharedVideoLoadedMsg else current.snackbarMessage
                     )
                 }
             }.onFailure { err ->
@@ -338,9 +348,11 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
 
     fun clearDraft() {
         viewModelScope.launch {
+            val defaultPrivacy = runCatching { repository.defaultPrivacyFlow.first() }.getOrDefault("private")
             repository.clearDraft()
             draftState.update {
                 FormDraftState(
+                    privacyStatus = defaultPrivacy,
                     connectingSlot = it.connectingSlot,
                     isVerifyingConnection = it.isVerifyingConnection,
                     connectError = it.connectError
@@ -585,6 +597,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             )
             res.fold(
                 onSuccess = {
+                    val defaultPrivacy = runCatching { repository.defaultPrivacyFlow.first() }.getOrDefault("private")
                     repository.clearDraft()
                     draftState.update {
                         it.copy(
@@ -599,7 +612,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                             scheduledAtEpochMs = null,
                             isShortMode = false,
                             hasSavedDraftRestored = false,
-                            privacyStatus = if (isScheduled) "private" else it.privacyStatus,
+                            privacyStatus = defaultPrivacy,
                             snackbarMessage = text.msgUploadStarted
                         )
                     }
