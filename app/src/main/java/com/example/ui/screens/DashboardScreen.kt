@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -25,7 +26,7 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.DataUsage
 import androidx.compose.material.icons.filled.Groups
-import androidx.compose.material.icons.filled.TipsAndUpdates
+import androidx.compose.material.icons.filled.RateReview
 import androidx.compose.material.icons.filled.TrendingUp
 import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material.icons.filled.Visibility
@@ -82,6 +83,7 @@ fun DashboardScreen(
     state: DashboardUiState,
     text: StudioText,
     onRefresh: () -> Unit,
+    onNavigateToAnalytics: () -> Unit = {},
     onNavigateToChannels: () -> Unit,
     onNavigateToQueue: () -> Unit,
     onKaizenNameChange: (String) -> Unit,
@@ -89,6 +91,8 @@ fun DashboardScreen(
     onKaizenIssueChange: (String) -> Unit,
     onKaizenProposalChange: (String) -> Unit,
     onKaizenBenefitChange: (String) -> Unit,
+    onPickReviewImage: (Uri) -> Unit,
+    onClearReviewImage: () -> Unit,
     onClearKaizenError: () -> Unit,
     onSubmitKaizen: (() -> Unit) -> Unit,
     onMarkKaizenShipped: (String, String) -> Unit,
@@ -118,6 +122,62 @@ fun DashboardScreen(
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
+                item(key = "stats_switcher", contentType = "switcher") {
+                    Surface(
+                        shape = MaterialTheme.shapes.medium,
+                        color = MaterialTheme.colorScheme.surfaceContainer,
+                        border = androidx.compose.foundation.BorderStroke(
+                            1.dp,
+                            MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Surface(
+                                onClick = onNavigateToAnalytics,
+                                shape = MaterialTheme.shapes.small,
+                                color = androidx.compose.ui.graphics.Color.Transparent,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(40.dp)
+                                    .testTag("switch_to_analytics_tab")
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text(
+                                        text = text.statsTabAnalytics,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                            Surface(
+                                shape = MaterialTheme.shapes.small,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(40.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text(
+                                        text = text.statsTabOverview,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = MaterialTheme.colorScheme.onPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
                 // Header
                 item(key = "header", contentType = "header") {
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -314,7 +374,7 @@ fun DashboardScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Icon(
-                                imageVector = Icons.Filled.TipsAndUpdates,
+                                imageVector = Icons.Filled.RateReview,
                                 contentDescription = text.kaizenSectionTitle,
                                 tint = MaterialTheme.colorScheme.primary
                             )
@@ -658,6 +718,8 @@ fun DashboardScreen(
             onIssueChange = onKaizenIssueChange,
             onProposalChange = onKaizenProposalChange,
             onBenefitChange = onKaizenBenefitChange,
+            onPickImage = onPickReviewImage,
+            onClearImage = onClearReviewImage,
             onDismiss = { showKaizenSubmitDialog = false },
             onSubmit = {
                 onSubmitKaizen { showKaizenSubmitDialog = false }

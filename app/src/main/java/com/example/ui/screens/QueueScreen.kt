@@ -5,6 +5,8 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.widget.Toast
+import androidx.core.net.toUri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -211,7 +213,64 @@ fun QueueScreen(
                 }
             } else {
                 item(key = "search_and_filters", contentType = "filters") {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val allTasks = remember(batches) { batches.flatMap { it.tasks } }
+                    val activeTasksCount = remember(allTasks) {
+                        allTasks.count {
+                            it.status == UploadTaskStatus.QUEUED.name ||
+                                it.status == UploadTaskStatus.INITIALIZING.name ||
+                                it.status == UploadTaskStatus.UPLOADING.name
+                        }
+                    }
+                    val doneTasksCount = remember(allTasks) {
+                        allTasks.count { it.status == UploadTaskStatus.COMPLETED.name }
+                    }
+                    val failedTasksCount = remember(allTasks) {
+                        allTasks.count { it.status == UploadTaskStatus.FAILED.name }
+                    }
+
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Surface(
+                                shape = MaterialTheme.shapes.small,
+                                color = MaterialTheme.colorScheme.secondary.copy(alpha = 0.14f),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text(
+                                    text = "${text.queueSummaryActive}: $activeTasksCount",
+                                    style = MonoMetricStyle,
+                                    color = MaterialTheme.colorScheme.secondary,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                )
+                            }
+                            Surface(
+                                shape = MaterialTheme.shapes.small,
+                                color = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.14f),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text(
+                                    text = "${text.queueSummaryDone}: $doneTasksCount",
+                                    style = MonoMetricStyle,
+                                    color = MaterialTheme.colorScheme.tertiary,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                )
+                            }
+                            Surface(
+                                shape = MaterialTheme.shapes.small,
+                                color = MaterialTheme.colorScheme.error.copy(alpha = 0.14f),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text(
+                                    text = "${text.queueSummaryFailed}: $failedTasksCount",
+                                    style = MonoMetricStyle,
+                                    color = MaterialTheme.colorScheme.error,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                )
+                            }
+                        }
+
                         OutlinedTextField(
                             value = searchQuery,
                             onValueChange = { searchQuery = it },
@@ -370,6 +429,10 @@ private fun BatchCard(
     Card(
         shape = MaterialTheme.shapes.large,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+        border = androidx.compose.foundation.BorderStroke(
+            1.dp,
+            MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)
+        ),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(
@@ -723,9 +786,17 @@ private fun ChannelTaskRow(
                                     onClick = {
                                         val intent = Intent(
                                             Intent.ACTION_VIEW,
-                                            Uri.parse("https://youtu.be/$videoId")
+                                            "https://youtu.be/$videoId".toUri()
                                         )
-                                        context.startActivity(intent)
+                                        runCatching {
+                                            context.startActivity(intent)
+                                        }.onFailure {
+                                            Toast.makeText(
+                                                context,
+                                                "https://youtu.be/$videoId",
+                                                Toast.LENGTH_SHORT
+                                            ).show()
+                                        }
                                     },
                                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
                                     modifier = Modifier.height(36.dp)

@@ -41,6 +41,8 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.DeleteSweep
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.PlayArrow
@@ -55,6 +57,7 @@ import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
@@ -71,6 +74,7 @@ import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -96,7 +100,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusDirection
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -199,6 +202,8 @@ fun UploadHubScreen(
     val channelMap = remember(state.channels) { state.channels.associateBy { it.slotIndex } }
     val enabledCount = remember(state.channels) { state.channels.count { it.isEnabledForUpload } }
     var categoryExpanded by remember { mutableStateOf(false) }
+    var showFeedPreview by remember { mutableStateOf(false) }
+    var showMoreOptions by remember { mutableStateOf(false) }
     var showTemplatesDialog by remember { mutableStateOf(false) }
     var previewDialogTab by remember { mutableStateOf<PreviewDialogTab?>(null) }
 
@@ -213,69 +218,32 @@ fun UploadHubScreen(
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // Hero Studio Banner
+            // Compact Studio Readiness Strip (replaces tall image hero so video upload is immediate)
             item(key = "hero_banner", contentType = "banner") {
-                Card(
-                    shape = MaterialTheme.shapes.large,
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                Surface(
+                    shape = MaterialTheme.shapes.medium,
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    border = androidx.compose.foundation.BorderStroke(
+                        1.dp,
+                        MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)
+                    ),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Box(
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(156.dp)
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        val heroRequest = remember(context) {
-                            ImageRequest.Builder(context)
-                                .data(R.drawable.img_studio_hero)
-                                .size(768, 432)
-                                .crossfade(false)
-                                .build()
-                        }
-                        AsyncImage(
-                            model = heroRequest,
-                            contentDescription = "Broadcast studio banner",
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize()
-                        )
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .background(
-                                    Brush.horizontalGradient(
-                                        colors = listOf(
-                                            Color(0xE60B0B10),
-                                            Color(0x990B0B10),
-                                            Color(0x4D0B0B10)
-                                        )
-                                    )
-                                )
-                        )
                         Column(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(18.dp),
-                            verticalArrangement = Arrangement.SpaceBetween
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            Surface(
-                                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.22f),
-                                shape = MaterialTheme.shapes.small,
-                                border = androidx.compose.foundation.BorderStroke(
-                                    1.dp,
-                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)
-                                )
-                            ) {
-                                Text(
-                                    text = text.heroBadge,
-                                    style = MonoMetricStyle,
-                                    color = Color(0xFFFFD9DF),
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                                )
-                            }
                             Text(
-                                text = text.heroTitle,
-                                style = MaterialTheme.typography.titleLarge,
-                                color = Color.White
+                                text = text.heroBadge,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSurface
                             )
                             Row(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -284,325 +252,425 @@ fun UploadHubScreen(
                                 (1..5).forEach { slot ->
                                     val ch = channelMap[slot]
                                     val dotColor = when {
-                                        ch == null -> Color.White.copy(alpha = 0.25f)
+                                        ch == null -> MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)
                                         ch.isEnabledForUpload -> MaterialTheme.colorScheme.tertiary
                                         else -> MaterialTheme.colorScheme.secondary
                                     }
                                     Box(
                                         modifier = Modifier
-                                            .size(10.dp)
+                                            .size(8.dp)
                                             .clip(CircleShape)
                                             .background(dotColor)
                                     )
                                 }
-                                Spacer(Modifier.width(4.dp))
+                                Spacer(Modifier.width(2.dp))
                                 Text(
                                     text = text.channelsReadyCount(state.channels.size),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = Color(0xFFE0E0EA)
+                                    style = MonoMetricStyle,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
+                            }
+                        }
+                        if (state.channels.size < 5) {
+                            TextButton(
+                                onClick = onNavigateToChannels,
+                                modifier = Modifier.height(40.dp)
+                            ) {
+                                Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text(text.connectBtn)
                             }
                         }
                     }
                 }
             }
 
-            // Video Selector Dropzone
-            item(key = "video_picker", contentType = "video_picker") {
+            // STEP 01: Media & Format (Video Picker + Format Chips + Thumbnail + Optional Feed Preview)
+            item(key = "step_media_format", contentType = "step_media") {
                 val video = state.selectedVideo
-                Surface(
-                    shape = MaterialTheme.shapes.large,
-                    color = MaterialTheme.colorScheme.surfaceContainer,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .border(
-                            width = 1.5.dp,
-                            color = if (video != null) MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)
-                            else MaterialTheme.colorScheme.outline,
-                            shape = MaterialTheme.shapes.large
-                        )
-                        .clip(MaterialTheme.shapes.large)
-                        .clickable {
-                            if (video == null) {
-                                videoPickerLauncher.launch(
-                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)
-                                )
-                            } else {
-                                previewDialogTab = PreviewDialogTab.PLAYBACK
-                            }
-                        }
-                        .testTag("pick_video_card")
-                ) {
-                    if (video == null) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 28.dp, horizontal = 20.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Surface(
-                                shape = CircleShape,
-                                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
-                                modifier = Modifier.size(60.dp)
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = Icons.Filled.VideoFile,
-                                        contentDescription = text.pickVideoTitle,
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(30.dp)
-                                    )
-                                }
-                            }
-                            Text(
-                                text = text.pickVideoTitle,
-                                style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = text.pickVideoSubtitle,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    } else {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(14.dp)
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .width(118.dp)
-                                        .height(74.dp)
-                                        .clip(MaterialTheme.shapes.small)
-                                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                                        .clickable { previewDialogTab = PreviewDialogTab.PLAYBACK }
-                                        .testTag("video_preview_play_button"),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    val bmp = state.videoPreviewBitmap
-                                    if (bmp != null) {
-                                        val imageBitmap = remember(bmp) { bmp.asImageBitmap() }
-                                        Image(
-                                            bitmap = imageBitmap,
-                                            contentDescription = video.displayName,
-                                            contentScale = ContentScale.Crop,
-                                            modifier = Modifier.fillMaxSize()
-                                        )
-                                    } else {
-                                        Icon(
-                                            imageVector = Icons.Filled.Movie,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                    Surface(
-                                        shape = CircleShape,
-                                        color = Color.Black.copy(alpha = 0.72f),
-                                        modifier = Modifier.size(34.dp)
-                                    ) {
-                                        Box(contentAlignment = Alignment.Center) {
-                                            Icon(
-                                                imageVector = Icons.Filled.PlayArrow,
-                                                contentDescription = text.playDesc,
-                                                tint = Color.White,
-                                                modifier = Modifier.size(20.dp)
-                                            )
-                                        }
-                                    }
-                                }
-                                Column(
-                                    modifier = Modifier.weight(1f),
-                                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    Text(
-                                        text = video.displayName,
-                                        style = MaterialTheme.typography.titleMedium,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        text = "${formatFileSize(video.sizeBytes)} • ${formatDuration(video.durationMs)}",
-                                        style = MonoMetricStyle,
-                                        color = MaterialTheme.colorScheme.secondary
-                                    )
-                                    if (video.isAutoShortEligible) {
-                                        Surface(
-                                            shape = MaterialTheme.shapes.small,
-                                            color = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.16f)
-                                        ) {
-                                            Text(
-                                                text = "${text.shortDetectedBadge} (${video.width}×${video.height})",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.tertiary,
-                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                Button(
-                                    onClick = { previewDialogTab = PreviewDialogTab.PLAYBACK },
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(48.dp)
-                                        .testTag("preview_video_button")
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Filled.PlayArrow,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                    Spacer(Modifier.width(6.dp))
-                                    Text(
-                                        text = text.previewVideoBtn,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                                OutlinedButton(
-                                    onClick = {
-                                        videoPickerLauncher.launch(
-                                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)
-                                        )
-                                    },
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(48.dp)
-                                        .testTag("change_video_button")
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Filled.SwapHoriz,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                    Spacer(Modifier.width(6.dp))
-                                    Text(
-                                        text = text.changeVideo,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
-                            OutlinedButton(
-                                onClick = {
-                                    val caption = FacebookShareHelper.buildFacebookCaption(
-                                        title = state.title.ifBlank { video.displayName.substringBeforeLast('.') },
-                                        description = state.description,
-                                        tagsCsv = state.tagsCsv,
-                                        isShortOrReel = state.isShortMode
-                                    )
-                                    val launched = FacebookShareHelper.shareVideoToFacebook(
-                                        context = context,
-                                        videoUri = video.uri,
-                                        mimeType = video.mimeType,
-                                        caption = caption,
-                                        chooserTitle = text.shareToFacebookTitle
-                                    )
-                                    onShowMessage(if (launched) text.fbOpenedCaptionCopiedMsg else text.fbShareFailedMsg)
-                                },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(48.dp)
-                                    .testTag("share_facebook_now_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.Share,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(Modifier.width(8.dp))
-                                Text(
-                                    text = text.shareFacebookBtn,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            // YouTube Shorts vs Standard Video Selector Card
-            item(key = "format_mode_selector", contentType = "format_mode") {
                 Card(
                     shape = MaterialTheme.shapes.large,
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                    border = androidx.compose.foundation.BorderStroke(
+                        1.dp,
+                        MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)
+                    ),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
-                        Text(
-                            text = text.uploadModeLabel,
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            FilterChip(
-                                selected = !state.isShortMode,
-                                onClick = { onShortModeChange(false) },
-                                label = { Text(text.modeStandardVideo) },
-                                leadingIcon = {
-                                    Icon(Icons.Filled.Movie, contentDescription = null, modifier = Modifier.size(16.dp))
-                                },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("mode_standard_chip")
-                            )
-                            FilterChip(
-                                selected = state.isShortMode,
-                                onClick = { onShortModeChange(true) },
-                                label = { Text(text.modeYoutubeShort) },
-                                leadingIcon = {
-                                    Icon(Icons.Filled.Smartphone, contentDescription = null, modifier = Modifier.size(16.dp))
-                                },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.2f),
-                                    selectedLabelColor = MaterialTheme.colorScheme.tertiary
-                                ),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("mode_short_chip")
-                            )
-                        }
-                        if (state.isShortMode) {
                             Text(
-                                text = text.shortHelperNote,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.tertiary
+                                text = text.stepMediaTitle,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.primary
                             )
-                            val picked = state.selectedVideo
-                            if (picked != null && picked.width > 0 && !picked.isPortraitOrSquare) {
+                            Surface(
+                                shape = MaterialTheme.shapes.small,
+                                color = if (state.isShortMode) {
+                                    MaterialTheme.colorScheme.tertiary.copy(alpha = 0.14f)
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceContainerHigh
+                                }
+                            ) {
                                 Text(
-                                    text = text.shortRatioWarning,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.secondary
+                                    text = if (state.isShortMode) text.shortsBadgeLabel else "16:9",
+                                    style = MonoMetricStyle,
+                                    color = if (state.isShortMode) {
+                                        MaterialTheme.colorScheme.tertiary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                                 )
                             }
-                            if (picked != null && picked.exceedsShortDuration) {
+                        }
+
+                        // Video Dropzone
+                        Surface(
+                            shape = MaterialTheme.shapes.medium,
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.65f),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .border(
+                                    width = 1.5.dp,
+                                    color = if (video != null) MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)
+                                    else MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
+                                    shape = MaterialTheme.shapes.medium
+                                )
+                                .clip(MaterialTheme.shapes.medium)
+                                .clickable {
+                                    if (video == null) {
+                                        videoPickerLauncher.launch(
+                                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)
+                                        )
+                                    } else {
+                                        previewDialogTab = PreviewDialogTab.PLAYBACK
+                                    }
+                                }
+                                .testTag("pick_video_card")
+                        ) {
+                            if (video == null) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 22.dp, horizontal = 16.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+                                        modifier = Modifier.size(52.dp)
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(
+                                                imageVector = Icons.Filled.VideoFile,
+                                                contentDescription = text.pickVideoTitle,
+                                                tint = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.size(26.dp)
+                                            )
+                                        }
+                                    }
+                                    Text(
+                                        text = text.pickVideoTitle,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = text.pickVideoSubtitle,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            } else {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .width(108.dp)
+                                                .height(68.dp)
+                                                .clip(MaterialTheme.shapes.small)
+                                                .background(MaterialTheme.colorScheme.surface)
+                                                .clickable { previewDialogTab = PreviewDialogTab.PLAYBACK }
+                                                .testTag("video_preview_play_button"),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            val bmp = state.videoPreviewBitmap
+                                            if (bmp != null) {
+                                                val imageBitmap = remember(bmp) { bmp.asImageBitmap() }
+                                                Image(
+                                                    bitmap = imageBitmap,
+                                                    contentDescription = video.displayName,
+                                                    contentScale = ContentScale.Crop,
+                                                    modifier = Modifier.fillMaxSize()
+                                                )
+                                            } else {
+                                                Icon(
+                                                    imageVector = Icons.Filled.Movie,
+                                                    contentDescription = null,
+                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                            Surface(
+                                                shape = CircleShape,
+                                                color = Color.Black.copy(alpha = 0.72f),
+                                                modifier = Modifier.size(32.dp)
+                                            ) {
+                                                Box(contentAlignment = Alignment.Center) {
+                                                    Icon(
+                                                        imageVector = Icons.Filled.PlayArrow,
+                                                        contentDescription = text.playDesc,
+                                                        tint = Color.White,
+                                                        modifier = Modifier.size(18.dp)
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        Column(
+                                            modifier = Modifier.weight(1f),
+                                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            Text(
+                                                text = video.displayName,
+                                                style = MaterialTheme.typography.titleSmall,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                text = "${formatFileSize(video.sizeBytes)} • ${formatDuration(video.durationMs)}",
+                                                style = MonoMetricStyle,
+                                                color = MaterialTheme.colorScheme.secondary
+                                            )
+                                            if (video.isAutoShortEligible) {
+                                                Surface(
+                                                    shape = MaterialTheme.shapes.small,
+                                                    color = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.16f)
+                                                ) {
+                                                    Text(
+                                                        text = "${text.shortDetectedBadge} (${video.width}×${video.height})",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = MaterialTheme.colorScheme.tertiary,
+                                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Button(
+                                            onClick = { previewDialogTab = PreviewDialogTab.PLAYBACK },
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .height(44.dp)
+                                                .testTag("preview_video_button")
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Filled.PlayArrow,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                            Spacer(Modifier.width(4.dp))
+                                            Text(
+                                                text = text.previewVideoBtn,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                        OutlinedButton(
+                                            onClick = {
+                                                videoPickerLauncher.launch(
+                                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)
+                                                )
+                                            },
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .height(44.dp)
+                                                .testTag("change_video_button")
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Filled.SwapHoriz,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                            Spacer(Modifier.width(4.dp))
+                                            Text(
+                                                text = text.changeVideo,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                    OutlinedButton(
+                                        onClick = {
+                                            val caption = FacebookShareHelper.buildFacebookCaption(
+                                                title = state.title.ifBlank { video.displayName.substringBeforeLast('.') },
+                                                description = state.description,
+                                                tagsCsv = state.tagsCsv,
+                                                isShortOrReel = state.isShortMode
+                                            )
+                                            val launched = FacebookShareHelper.shareVideoToFacebook(
+                                                context = context,
+                                                videoUri = video.uri,
+                                                mimeType = video.mimeType,
+                                                caption = caption,
+                                                chooserTitle = text.shareToFacebookTitle
+                                            )
+                                            onShowMessage(if (launched) text.fbOpenedCaptionCopiedMsg else text.fbShareFailedMsg)
+                                        },
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(44.dp)
+                                            .testTag("share_facebook_now_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.Share,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Spacer(Modifier.width(8.dp))
+                                        Text(
+                                            text = text.shareFacebookBtn,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        // Format Selector (Standard Video vs Shorts)
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(
+                                text = text.uploadModeLabel,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                FilterChip(
+                                    selected = !state.isShortMode,
+                                    onClick = { onShortModeChange(false) },
+                                    label = { Text(text.modeStandardVideo, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                    leadingIcon = {
+                                        Icon(Icons.Filled.Movie, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("mode_standard_chip")
+                                )
+                                FilterChip(
+                                    selected = state.isShortMode,
+                                    onClick = { onShortModeChange(true) },
+                                    label = { Text(text.modeYoutubeShort, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                    leadingIcon = {
+                                        Icon(Icons.Filled.Smartphone, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.2f),
+                                        selectedLabelColor = MaterialTheme.colorScheme.tertiary
+                                    ),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("mode_short_chip")
+                                )
+                            }
+                            if (state.isShortMode) {
                                 Text(
-                                    text = text.shortDurationWarning,
+                                    text = text.shortHelperNote,
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.error
+                                    color = MaterialTheme.colorScheme.tertiary
+                                )
+                                val picked = state.selectedVideo
+                                if (picked != null && picked.width > 0 && !picked.isPortraitOrSquare) {
+                                    Text(
+                                        text = text.shortRatioWarning,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.secondary
+                                    )
+                                }
+                                if (picked != null && picked.exceedsShortDuration) {
+                                    Text(
+                                        text = text.shortDurationWarning,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.error
+                                    )
+                                }
+                            }
+                        }
+
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.22f))
+
+                        // Inline Custom Thumbnail Selector
+                        CustomThumbnailCard(
+                            thumb = state.selectedThumbnail,
+                            thumbnailPreviewBitmap = state.thumbnailPreviewBitmap,
+                            isShortMode = state.isShortMode,
+                            text = text,
+                            onPickThumbnail = {
+                                thumbnailPickerLauncher.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                )
+                            },
+                            onPreviewThumbnail = { previewDialogTab = PreviewDialogTab.THUMBNAIL },
+                            onClearThumbnail = onClearThumbnail
+                        )
+
+                        if (state.selectedVideo != null || state.title.isNotBlank() || state.thumbnailPreviewBitmap != null) {
+                            TextButton(
+                                onClick = { showFeedPreview = !showFeedPreview },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(40.dp)
+                                    .testTag("toggle_feed_preview_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Visibility,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text(if (showFeedPreview) text.hideFeedPreviewBtn else text.showFeedPreviewBtn)
+                                Spacer(Modifier.width(4.dp))
+                                Icon(
+                                    imageVector = if (showFeedPreview) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                            AnimatedVisibility(visible = showFeedPreview) {
+                                YouTubeFeedPreviewCard(
+                                    state = state,
+                                    text = text,
+                                    onPreviewMedia = {
+                                        previewDialogTab = if (state.selectedVideo != null) {
+                                            PreviewDialogTab.PLAYBACK
+                                        } else {
+                                            PreviewDialogTab.THUMBNAIL
+                                        }
+                                    }
                                 )
                             }
                         }
@@ -610,45 +678,18 @@ fun UploadHubScreen(
                 }
             }
 
-            // Custom Thumbnail Picker (Zero-Permission Android Photo Picker)
-            item(key = "thumbnail_picker", contentType = "thumbnail_picker") {
-                CustomThumbnailCard(
-                    thumb = state.selectedThumbnail,
-                    thumbnailPreviewBitmap = state.thumbnailPreviewBitmap,
-                    isShortMode = state.isShortMode,
-                    text = text,
-                    onPickThumbnail = {
-                        thumbnailPickerLauncher.launch(
-                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                        )
-                    },
-                    onPreviewThumbnail = { previewDialogTab = PreviewDialogTab.THUMBNAIL },
-                    onClearThumbnail = onClearThumbnail
-                )
-            }
-
-            // Live YouTube Feed Preview Card
-            if (state.selectedVideo != null || state.title.isNotBlank() || state.thumbnailPreviewBitmap != null) {
-                item(key = "youtube_feed_preview", contentType = "feed_preview") {
-                    YouTubeFeedPreviewCard(
-                        state = state,
-                        text = text,
-                        onPreviewMedia = {
-                            previewDialogTab = if (state.selectedVideo != null) {
-                                PreviewDialogTab.PLAYBACK
-                            } else {
-                                PreviewDialogTab.THUMBNAIL
-                            }
-                        }
-                    )
-                }
-            }
-
-            // Shared Metadata Text Fields Card (split from controls for faster LazyColumn scroll frames)
+            // STEP 02: Video Details, Visibility, Schedule & Collapsible More Options
             item(key = "metadata_text_fields", contentType = "metadata_fields") {
+                val selectedCategory = YOUTUBE_CATEGORIES.firstOrNull { it.id == state.categoryId }
+                    ?: YOUTUBE_CATEGORIES.first()
+
                 Card(
                     shape = MaterialTheme.shapes.large,
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                    border = androidx.compose.foundation.BorderStroke(
+                        1.dp,
+                        MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)
+                    ),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
@@ -663,9 +704,9 @@ fun UploadHubScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = text.videoDetailsSection,
+                                text = text.stepDetailsTitle,
                                 style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.onSurface,
+                                color = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.weight(1f)
                             )
                             if (state.title.isNotBlank() || state.description.isNotBlank() || state.selectedVideo != null) {
@@ -717,7 +758,7 @@ fun UploadHubScreen(
                             maxLength = 100,
                             allowNewLines = false,
                             minLines = 1,
-                            maxLines = 5,
+                            maxLines = 4,
                             keyboardOptions = KeyboardOptions(
                                 capitalization = KeyboardCapitalization.Sentences,
                                 imeAction = ImeAction.Next
@@ -737,8 +778,8 @@ fun UploadHubScreen(
                             label = text.labelDescription,
                             maxLength = 5000,
                             allowNewLines = true,
-                            minLines = 3,
-                            maxLines = 10,
+                            minLines = 2,
+                            maxLines = 8,
                             keyboardOptions = KeyboardOptions(
                                 capitalization = KeyboardCapitalization.Sentences,
                                 imeAction = ImeAction.Default
@@ -756,7 +797,7 @@ fun UploadHubScreen(
                             maxLength = 500,
                             allowNewLines = false,
                             minLines = 1,
-                            maxLines = 4,
+                            maxLines = 3,
                             keyboardOptions = KeyboardOptions(
                                 imeAction = ImeAction.Done
                             ),
@@ -765,23 +806,9 @@ fun UploadHubScreen(
                             ),
                             testTag = "video_tags_input"
                         )
-                    }
-                }
-            }
 
-            // Visibility, Schedule, Category & Made-for-Kids Card
-            item(key = "metadata_visibility_settings", contentType = "metadata_controls") {
-                Card(
-                    shape = MaterialTheme.shapes.large,
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.22f))
+
                         Text(
                             text = text.labelPrivacy,
                             style = MaterialTheme.typography.labelLarge,
@@ -789,7 +816,7 @@ fun UploadHubScreen(
                         )
                         FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             listOf(
                                 Triple("public", text.privacyPublic, Icons.Outlined.Public),
@@ -840,97 +867,154 @@ fun UploadHubScreen(
                             )
                         }
 
-                        val selectedCategory = YOUTUBE_CATEGORIES.firstOrNull { it.id == state.categoryId }
-                            ?: YOUTUBE_CATEGORIES.first()
-                        ExposedDropdownMenuBox(
-                            expanded = categoryExpanded,
-                            onExpandedChange = { categoryExpanded = it }
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.22f))
+
+                        // Collapsible More Options (Category, Made for Kids, Wi-Fi Only)
+                        Surface(
+                            onClick = { showMoreOptions = !showMoreOptions },
+                            shape = MaterialTheme.shapes.medium,
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.7f),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("toggle_more_options_button")
                         ) {
-                            OutlinedTextField(
-                                value = selectedCategory.label(state.language),
-                                onValueChange = {},
-                                readOnly = true,
-                                label = { Text(text.labelCategory) },
-                                trailingIcon = {
-                                    ExposedDropdownMenuDefaults.TrailingIcon(expanded = categoryExpanded)
-                                },
+                            Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .menuAnchor(MenuAnchorType.PrimaryNotEditable)
-                            )
-                            ExposedDropdownMenu(
-                                expanded = categoryExpanded,
-                                onDismissRequest = { categoryExpanded = false }
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                YOUTUBE_CATEGORIES.forEach { cat ->
-                                    DropdownMenuItem(
-                                        text = { Text(cat.label(state.language)) },
-                                        onClick = {
-                                            onCategoryChange(cat.id)
-                                            categoryExpanded = false
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = text.moreOptionsTitle,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = buildString {
+                                            append(selectedCategory.label(state.language))
+                                            if (state.madeForKids) append(" • Kids")
+                                            if (state.wifiOnlyUpload) append(" • ${text.wifiOnlyChip}")
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Icon(
+                                    imageVector = if (showMoreOptions) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                                    contentDescription = text.moreOptionsTitle,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+
+                        AnimatedVisibility(visible = showMoreOptions) {
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                                modifier = Modifier.padding(top = 4.dp)
+                            ) {
+                                ExposedDropdownMenuBox(
+                                    expanded = categoryExpanded,
+                                    onExpandedChange = { categoryExpanded = it }
+                                ) {
+                                    OutlinedTextField(
+                                        value = selectedCategory.label(state.language),
+                                        onValueChange = {},
+                                        readOnly = true,
+                                        label = { Text(text.labelCategory) },
+                                        trailingIcon = {
+                                            ExposedDropdownMenuDefaults.TrailingIcon(expanded = categoryExpanded)
+                                        },
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .menuAnchor(MenuAnchorType.PrimaryNotEditable)
+                                    )
+                                    ExposedDropdownMenu(
+                                        expanded = categoryExpanded,
+                                        onDismissRequest = { categoryExpanded = false }
+                                    ) {
+                                        YOUTUBE_CATEGORIES.forEach { cat ->
+                                            DropdownMenuItem(
+                                                text = { Text(cat.label(state.language)) },
+                                                onClick = {
+                                                    onCategoryChange(cat.id)
+                                                    categoryExpanded = false
+                                                }
+                                            )
                                         }
+                                    }
+                                }
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(
+                                        text = text.labelMadeForKids,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        modifier = Modifier.weight(1f).padding(end = 12.dp)
+                                    )
+                                    Switch(
+                                        checked = state.madeForKids,
+                                        onCheckedChange = onMadeForKidsChange,
+                                        modifier = Modifier.testTag("made_for_kids_switch")
+                                    )
+                                }
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        modifier = Modifier.weight(1f).padding(end = 12.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.Wifi,
+                                            contentDescription = text.wifiOnlyChip,
+                                            tint = MaterialTheme.colorScheme.secondary,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Text(
+                                            text = text.wifiOnlyTitle,
+                                            style = MaterialTheme.typography.bodyMedium
+                                        )
+                                    }
+                                    Switch(
+                                        checked = state.wifiOnlyUpload,
+                                        onCheckedChange = onWifiOnlyChange,
+                                        modifier = Modifier.testTag("upload_wifi_only_switch")
                                     )
                                 }
                             }
-                        }
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(
-                                text = text.labelMadeForKids,
-                                style = MaterialTheme.typography.bodyMedium,
-                                modifier = Modifier.weight(1f).padding(end = 12.dp)
-                            )
-                            Switch(
-                                checked = state.madeForKids,
-                                onCheckedChange = onMadeForKidsChange,
-                                modifier = Modifier.testTag("made_for_kids_switch")
-                            )
-                        }
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                modifier = Modifier.weight(1f).padding(end = 12.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.Wifi,
-                                    contentDescription = text.wifiOnlyChip,
-                                    tint = MaterialTheme.colorScheme.secondary,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Text(
-                                    text = text.wifiOnlyTitle,
-                                    style = MaterialTheme.typography.bodyMedium
-                                )
-                            }
-                            Switch(
-                                checked = state.wifiOnlyUpload,
-                                onCheckedChange = onWifiOnlyChange,
-                                modifier = Modifier.testTag("upload_wifi_only_switch")
-                            )
                         }
                     }
                 }
             }
 
-            // AI Pre-Flight Score, Yes/No Readiness & Channel Fit Ranking
+            // STEP 03 Header + AI Pre-Flight Check
             item(key = "ai_preflight", contentType = "ai_preflight") {
-                AiPreFlightScorerCard(
-                    preFlightState = state.preFlightState,
-                    text = text,
-                    onRunCheck = onRunPreFlightCheck,
-                    onApplySuggestions = onApplyAiSuggestions,
-                    onReportPreFlight = onReportPreFlight
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(
+                        text = text.stepPublishTitle,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(horizontal = 4.dp)
+                    )
+                    AiPreFlightScorerCard(
+                        preFlightState = state.preFlightState,
+                        text = text,
+                        onRunCheck = onRunPreFlightCheck,
+                        onApplySuggestions = onApplyAiSuggestions,
+                        onReportPreFlight = onReportPreFlight
+                    )
+                }
             }
 
             // 5-Channel Auto Target Selector
@@ -938,6 +1022,10 @@ fun UploadHubScreen(
                 Card(
                     shape = MaterialTheme.shapes.large,
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                    border = androidx.compose.foundation.BorderStroke(
+                        1.dp,
+                        MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)
+                    ),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
@@ -1158,76 +1246,58 @@ private fun CustomThumbnailCard(
     onPreviewThumbnail: () -> Unit,
     onClearThumbnail: () -> Unit
 ) {
-    Card(
-        shape = MaterialTheme.shapes.large,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-        modifier = Modifier
-            .fillMaxWidth()
-            .border(
-                width = 1.dp,
-                color = if (thumb != null) MaterialTheme.colorScheme.tertiary.copy(alpha = 0.6f)
-                else MaterialTheme.colorScheme.outline.copy(alpha = 0.45f),
-                shape = MaterialTheme.shapes.large
-            )
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            if (thumb == null) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+        if (thumb == null) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Surface(
+                    shape = MaterialTheme.shapes.small,
+                    color = MaterialTheme.colorScheme.secondary.copy(alpha = 0.14f),
+                    modifier = Modifier.size(40.dp)
                 ) {
-                    Surface(
-                        shape = MaterialTheme.shapes.medium,
-                        color = MaterialTheme.colorScheme.secondary.copy(alpha = 0.14f),
-                        modifier = Modifier.size(46.dp)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Outlined.Image,
-                                contentDescription = text.pickThumbnailTitle,
-                                tint = MaterialTheme.colorScheme.secondary,
-                                modifier = Modifier.size(24.dp)
-                            )
-                        }
-                    }
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        Text(
-                            text = text.pickThumbnailTitle,
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            text = text.pickThumbnailSubtitle,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Outlined.Image,
+                            contentDescription = text.pickThumbnailTitle,
+                            tint = MaterialTheme.colorScheme.secondary,
+                            modifier = Modifier.size(20.dp)
                         )
                     }
+                }
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Text(
+                        text = text.pickThumbnailTitle,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = text.pickThumbnailSubtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
                 OutlinedButton(
                     onClick = onPickThumbnail,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp)
+                        .height(40.dp)
                         .testTag("pick_thumbnail_button")
                 ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Image,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text(text.addThumbnailBtn)
+                    Text(text.addThumbnailBtn, maxLines = 1)
                 }
-            } else {
+            }
+        } else {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -1327,7 +1397,7 @@ private fun CustomThumbnailCard(
                     onClick = onPickThumbnail,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(48.dp)
+                        .height(44.dp)
                         .testTag("change_thumbnail_button")
                 ) {
                     Icon(
@@ -1340,7 +1410,6 @@ private fun CustomThumbnailCard(
                 }
             }
         }
-    }
 }
 
 @Composable

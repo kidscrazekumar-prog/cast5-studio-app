@@ -453,14 +453,19 @@ class StudioRepository(
 
     suspend fun cancelTask(taskId: String) = withContext(Dispatchers.IO) {
         workManager.cancelUniqueWork("retry_$taskId")
+        workManager.cancelUniqueWork("thumb_$taskId")
+        workManager.cancelUniqueWork("playlist_$taskId")
         uploadDao.markTaskCancelled(taskId = taskId, reason = "Cancelled by user")
     }
 
     suspend fun cancelBatch(batchId: String) = withContext(Dispatchers.IO) {
         workManager.cancelUniqueWork("upload_batch_$batchId")
+        workManager.cancelUniqueWork("fb_reminder_$batchId")
         val batchWithTasks = uploadDao.getBatchWithTasks(batchId)
         batchWithTasks?.tasks?.forEach { task ->
             workManager.cancelUniqueWork("retry_${task.taskId}")
+            workManager.cancelUniqueWork("thumb_${task.taskId}")
+            workManager.cancelUniqueWork("playlist_${task.taskId}")
         }
         uploadDao.markBatchTasksCancelled(batchId = batchId, reason = "Cancelled by user")
     }
@@ -477,8 +482,21 @@ class StudioRepository(
         runCatching {
             val batch = uploadDao.getBatchWithTasks(batchId)?.batch
                 ?: error("Upload batch not found.")
-            val file = File(batch.localFilePath)
-            require(file.exists() && file.length() > 0L) { "Local staged video file is unavailable." }
+            val stagedFile = File(batch.localFilePath)
+            val reminderDir = File(context.filesDir, "fb_reminders").apply { mkdirs() }
+            val reminderFile = File(reminderDir, "$batchId.mp4")
+
+            // Copy to fb_reminders so MultiChannelUploadWorker cleaning staged_uploads never breaks scheduled reminders.
+            if (!reminderFile.exists() || reminderFile.length() <= 0L) {
+                require(stagedFile.exists() && stagedFile.length() > 0L) {
+                    "Local staged video file is unavailable."
+                }
+                stagedFile.copyTo(reminderFile, overwrite = true)
+            }
+            require(reminderFile.exists() && reminderFile.length() > 0L) {
+                "Local staged video file is unavailable."
+            }
+
             val caption = FacebookShareHelper.buildFacebookCaption(
                 title = title,
                 description = description,
@@ -491,7 +509,7 @@ class StudioRepository(
                 publishAtEpochMs = publishAtEpochMs,
                 title = title.trim().ifBlank { batch.originalFileName },
                 caption = caption,
-                filePath = file.absolutePath,
+                filePath = reminderFile.absolutePath,
                 mimeType = mimeType,
                 isReel = isShort
             )
@@ -543,15 +561,27 @@ class StudioRepository(
     suspend fun deleteBatch(batchId: String) = withContext(Dispatchers.IO) {
         workManager.cancelUniqueWork("upload_batch_$batchId")
         workManager.cancelUniqueWork("fb_reminder_$batchId")
-        val batch = uploadDao.getBatchWithTasks(batchId)?.batch
+        val batchWithTasks = uploadDao.getBatchWithTasks(batchId)
+        batchWithTasks?.tasks?.forEach { task ->
+            workManager.cancelUniqueWork("retry_${task.taskId}")
+            workManager.cancelUniqueWork("thumb_${task.taskId}")
+            workManager.cancelUniqueWork("playlist_${task.taskId}")
+        }
+        val batch = batchWithTasks?.batch
         if (batch != null) {
             runCatching { File(batch.localFilePath).delete() }
             batch.thumbnailLocalPath?.let { path -> runCatching { File(path).delete() } }
         }
+        runCatching { File(File(context.filesDir, "fb_reminders"), "$batchId.mp4").delete() }
         uploadDao.deleteBatch(batchId)
     }
 
     suspend fun clearCompletedBatches() = withContext(Dispatchers.IO) {
+        val inactiveBatches = uploadDao.getInactiveBatchesOnce()
+        inactiveBatches.forEach { batch ->
+            runCatching { File(batch.localFilePath).delete() }
+            batch.thumbnailLocalPath?.let { path -> runCatching { File(path).delete() } }
+        }
         uploadDao.clearCompletedBatches()
     }
 

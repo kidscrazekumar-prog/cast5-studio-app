@@ -11,6 +11,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.core.content.IntentCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
 import com.example.ai.configureAppCheck
 import com.example.data.local.AppLanguage
 import com.example.ui.Cast5App
@@ -18,10 +19,12 @@ import com.example.ui.model.StudioText
 import com.example.ui.theme.Cast5StudioTheme
 import com.example.util.FacebookShareHelper
 import com.example.worker.FacebookReminderWorker
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 
 class MainActivity : ComponentActivity() {
@@ -50,6 +53,9 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        if (intent.hasExtra("FIREBASE_APPCHECK_DEBUG_TOKEN")) {
+            configureAppCheck(this, intent)
+        }
         handleIncomingIntent(intent)
     }
 
@@ -59,21 +65,32 @@ class MainActivity : ComponentActivity() {
             val path = incoming.getStringExtra(FacebookReminderWorker.EXTRA_FB_FILE_PATH).orEmpty()
             val caption = incoming.getStringExtra(FacebookReminderWorker.EXTRA_FB_CAPTION).orEmpty()
             val mimeType = incoming.getStringExtra(FacebookReminderWorker.EXTRA_FB_MIME_TYPE).orEmpty()
-            val file = File(path)
-            if (path.isNotBlank() && file.exists()) {
-                val lang = runCatching {
-                    runBlocking { applicationContext.appContainer().preferencesManager.languageFlow.first() }
-                }.getOrDefault(AppLanguage.HINDI)
-                val text = StudioText(lang)
-                val launched = FacebookShareHelper.shareVideoToFacebook(
-                    context = this,
-                    videoUri = Uri.fromFile(file),
-                    mimeType = mimeType,
-                    caption = caption,
-                    chooserTitle = text.shareToFacebookTitle
-                )
-                if (launched) {
-                    Toast.makeText(this, text.fbOpenedCaptionCopiedMsg, Toast.LENGTH_LONG).show()
+            if (path.isNotBlank()) {
+                lifecycleScope.launch {
+                    val (file, lang) = withContext(Dispatchers.IO) {
+                        val candidate = File(path)
+                        val loadedLang = runCatching {
+                            applicationContext.appContainer().preferencesManager.languageFlow.first()
+                        }.getOrDefault(AppLanguage.HINDI)
+                        candidate to loadedLang
+                    }
+                    if (file.exists()) {
+                        val text = StudioText(lang)
+                        val launched = FacebookShareHelper.shareVideoToFacebook(
+                            context = this@MainActivity,
+                            videoUri = Uri.fromFile(file),
+                            mimeType = mimeType,
+                            caption = caption,
+                            chooserTitle = text.shareToFacebookTitle
+                        )
+                        if (launched) {
+                            Toast.makeText(
+                                this@MainActivity,
+                                text.fbOpenedCaptionCopiedMsg,
+                                Toast.LENGTH_LONG
+                            ).show()
+                        }
+                    }
                 }
             }
             return

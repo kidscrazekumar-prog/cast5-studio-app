@@ -1,6 +1,13 @@
 package com.example.ui.components
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -15,10 +22,13 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
-import androidx.compose.material.icons.filled.TipsAndUpdates
-import androidx.compose.material.icons.filled.WorkspacePremium
+import androidx.compose.material.icons.filled.RateReview
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.ZoomIn
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -39,12 +49,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.remote.KaizenReview
 import com.example.ui.model.StudioText
 import com.example.ui.theme.MonoMetricStyle
+import com.example.ui.util.ReviewImageHelper
 import com.example.ui.util.formatTimestamp
 import com.example.ui.viewmodel.DashboardUiState
 import com.example.ui.viewmodel.KaizenListUiState
@@ -68,14 +83,28 @@ fun KaizenSubmitDialog(
     onIssueChange: (String) -> Unit,
     onProposalChange: (String) -> Unit,
     onBenefitChange: (String) -> Unit,
+    onPickImage: (Uri) -> Unit,
+    onClearImage: () -> Unit,
     onDismiss: () -> Unit,
     onSubmit: () -> Unit
 ) {
+    val photoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            onPickImage(uri)
+        }
+    }
+
+    val attachedPreview = remember(state.kaizenFormImageBase64) {
+        ReviewImageHelper.decodeBase64ToBitmap(state.kaizenFormImageBase64)?.asImageBitmap()
+    }
+
     AlertDialog(
         onDismissRequest = { if (!state.isSubmittingKaizen) onDismiss() },
         icon = {
             Icon(
-                imageVector = Icons.Filled.TipsAndUpdates,
+                imageVector = Icons.Filled.RateReview,
                 contentDescription = text.kaizenDialogTitle,
                 tint = MaterialTheme.colorScheme.primary
             )
@@ -85,7 +114,7 @@ fun KaizenSubmitDialog(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 420.dp)
+                    .heightIn(max = 440.dp)
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
@@ -161,6 +190,113 @@ fun KaizenSubmitDialog(
                         .testTag("kaizen_benefit_input")
                 )
 
+                if (state.isEncodingReviewImage) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        shape = MaterialTheme.shapes.medium,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                            Text(
+                                text = text.reviewImageEncodingLabel,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                } else if (attachedPreview != null) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        shape = MaterialTheme.shapes.medium,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = text.reviewImageAttachedLabel,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.tertiary
+                                )
+                                IconButton(
+                                    onClick = onClearImage,
+                                    enabled = !state.isSubmittingKaizen,
+                                    modifier = Modifier.testTag("remove_review_image_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Close,
+                                        contentDescription = text.reviewRemoveImageDesc,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                            Image(
+                                bitmap = attachedPreview,
+                                contentDescription = text.reviewImageAttachedLabel,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(140.dp)
+                                    .clip(MaterialTheme.shapes.small)
+                            )
+                            OutlinedButton(
+                                onClick = {
+                                    photoPickerLauncher.launch(
+                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                    )
+                                },
+                                enabled = !state.isSubmittingKaizen,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .testTag("change_review_image_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.AddPhotoAlternate,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(text.reviewChangeImageBtn)
+                            }
+                        }
+                    }
+                } else {
+                    OutlinedButton(
+                        onClick = {
+                            photoPickerLauncher.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                            )
+                        },
+                        enabled = !state.isSubmittingKaizen,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("attach_review_image_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.AddPhotoAlternate,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(text.reviewAttachImageBtn)
+                    }
+                }
+
                 if (!state.kaizenFormError.isNullOrBlank()) {
                     Surface(
                         color = MaterialTheme.colorScheme.errorContainer,
@@ -180,7 +316,7 @@ fun KaizenSubmitDialog(
         confirmButton = {
             Button(
                 onClick = onSubmit,
-                enabled = !state.isSubmittingKaizen,
+                enabled = !state.isSubmittingKaizen && !state.isEncodingReviewImage,
                 modifier = Modifier
                     .height(48.dp)
                     .testTag("kaizen_submit_confirm_button")
@@ -222,7 +358,7 @@ fun KaizenContributorsDialog(
         onDismissRequest = onDismiss,
         icon = {
             Icon(
-                imageVector = Icons.Filled.WorkspacePremium,
+                imageVector = Icons.Filled.RateReview,
                 contentDescription = text.kaizenContributorsTitle,
                 tint = MaterialTheme.colorScheme.tertiary
             )
@@ -314,7 +450,13 @@ fun KaizenReviewItemCard(
     onMarkShipped: () -> Unit,
     onDelete: () -> Unit
 ) {
+    val context = LocalContext.current
     val isShipped = review.status == "implemented"
+    val reviewImageBitmap = remember(review.imageBase64) {
+        ReviewImageHelper.decodeBase64ToBitmap(review.imageBase64)?.asImageBitmap()
+    }
+    var showFullImage by remember(review.id, review.imageBase64) { mutableStateOf(false) }
+
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         shape = MaterialTheme.shapes.medium,
@@ -407,6 +549,50 @@ fun KaizenReviewItemCard(
                 )
             }
 
+            if (reviewImageBitmap != null) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(MaterialTheme.shapes.small)
+                        .clickable { showFullImage = true }
+                        .testTag("review_image_preview_${review.id}")
+                ) {
+                    Image(
+                        bitmap = reviewImageBitmap,
+                        contentDescription = text.reviewImagePreviewTitle,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(160.dp)
+                    )
+                    Surface(
+                        color = MaterialTheme.colorScheme.scrim.copy(alpha = 0.58f),
+                        shape = MaterialTheme.shapes.small,
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.ZoomIn,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onPrimary,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Text(
+                                text = text.reviewTapToZoomHint,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onPrimary
+                            )
+                        }
+                    }
+                }
+            }
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -423,6 +609,16 @@ fun KaizenReviewItemCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
+                    IconButton(
+                        onClick = { ReviewImageHelper.shareReview(context, review, text) },
+                        modifier = Modifier.testTag("share_review_${review.id}")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Share,
+                            contentDescription = text.reviewShareBtn,
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                    }
                     if (!isShipped && review.id.isNotBlank()) {
                         OutlinedButton(
                             onClick = onMarkShipped,
@@ -448,6 +644,46 @@ fun KaizenReviewItemCard(
                 }
             }
         }
+    }
+
+    if (showFullImage && reviewImageBitmap != null) {
+        AlertDialog(
+            onDismissRequest = { showFullImage = false },
+            title = { Text(text.reviewImagePreviewTitle) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = text.kaizenByLine(review.reviewerName),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Image(
+                        bitmap = reviewImageBitmap,
+                        contentDescription = text.reviewImagePreviewTitle,
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 360.dp)
+                            .clip(MaterialTheme.shapes.medium)
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = { ReviewImageHelper.shareReview(context, review, text) },
+                    modifier = Modifier.height(48.dp)
+                ) {
+                    Icon(Icons.Filled.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(text.reviewShareBtn)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showFullImage = false }) {
+                    Text(text.closeLabel)
+                }
+            }
+        )
     }
 }
 

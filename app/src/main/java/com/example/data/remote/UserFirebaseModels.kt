@@ -57,6 +57,7 @@ data class KaizenReview(
     val currentIssue: String = "",
     val proposedImprovement: String = "",
     val expectedBenefit: String = "",
+    val imageBase64: String = "",
     val status: String = "submitted",
     val updateVersion: String = "",
     @ServerTimestamp val createdAt: Timestamp? = null,

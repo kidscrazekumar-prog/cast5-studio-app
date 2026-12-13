@@ -8,6 +8,7 @@ import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.NoCredentialException
 import com.example.R
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
@@ -236,7 +237,8 @@ class UserFirebaseRepository(
         pillar: String,
         currentIssue: String,
         proposedImprovement: String,
-        expectedBenefit: String
+        expectedBenefit: String,
+        imageBase64: String = ""
     ): Result<Unit> {
         var path = "users/${auth.currentUser?.uid ?: "unauthenticated"}/kaizen_reviews"
         return try {
@@ -248,28 +250,33 @@ class UserFirebaseRepository(
             val cleanIssue = currentIssue.trim().take(300)
             val cleanImprovement = proposedImprovement.trim().take(600)
             val cleanBenefit = expectedBenefit.trim().take(200)
+            val cleanImageBase64 = imageBase64.trim()
 
-            require(cleanName.length >= 2) { "Contributor name must be at least 2 characters." }
+            require(cleanName.length >= 2) { "Reviewer name must be at least 2 characters." }
             require(cleanIssue.length >= 3) { "Please describe the current issue (min 3 characters)." }
-            require(cleanImprovement.length >= 5) { "Please describe the Kaizen improvement (min 5 characters)." }
+            require(cleanImprovement.length >= 5) { "Please enter your review suggestion (min 5 characters)." }
+            require(cleanImageBase64.length <= 280_000) { "Attached review image exceeds size limit." }
 
             val docRef = db.collection("users").document(uid)
                 .collection("kaizen_reviews")
                 .document()
             path = docRef.path
 
-            val payload = mapOf(
-                "userId" to uid,
-                "reviewerName" to cleanName,
-                "pillar" to cleanPillar,
-                "currentIssue" to cleanIssue,
-                "proposedImprovement" to cleanImprovement,
-                "expectedBenefit" to cleanBenefit,
-                "status" to "submitted",
-                "updateVersion" to "",
-                "createdAt" to FieldValue.serverTimestamp(),
-                "updatedAt" to FieldValue.serverTimestamp()
-            )
+            val payload = buildMap<String, Any> {
+                put("userId", uid)
+                put("reviewerName", cleanName)
+                put("pillar", cleanPillar)
+                put("currentIssue", cleanIssue)
+                put("proposedImprovement", cleanImprovement)
+                put("expectedBenefit", cleanBenefit)
+                if (cleanImageBase64.isNotEmpty()) {
+                    put("imageBase64", cleanImageBase64)
+                }
+                put("status", "submitted")
+                put("updateVersion", "")
+                put("createdAt", FieldValue.serverTimestamp())
+                put("updatedAt", FieldValue.serverTimestamp())
+            }
             docRef.set(payload).await()
             Result.success(Unit)
         } catch (e: CancellationException) {
@@ -354,6 +361,9 @@ class UserFirebaseRepository(
         } catch (e: GetCredentialCancellationException) {
             Log.w("Auth", "Re-authentication cancelled: ${e.message}", e)
             Result.failure(e)
+        } catch (e: NoCredentialException) {
+            Log.w("Auth", "No Google credentials available for re-auth: ${e.message}", e)
+            Result.failure(IllegalStateException("No Google account found on this device for re-verification.", e))
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

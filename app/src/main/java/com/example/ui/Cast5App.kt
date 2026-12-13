@@ -23,17 +23,18 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.ListAlt
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material.icons.outlined.Analytics
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.CloudUpload
-import androidx.compose.material.icons.outlined.Dashboard
 import androidx.compose.material.icons.outlined.ListAlt
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Tv
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -245,6 +246,7 @@ private fun Cast5StudioHome(
                     currentRoute = currentRoute,
                     linkedChannelCountFlow = studioViewModel.linkedChannelCountFlow,
                     onToggleLanguage = studioViewModel::toggleLanguage,
+                    onOpenChannels = { navigateTo(ROUTE_CHANNELS) },
                     onOpenSettings = { navigateTo(ROUTE_SETTINGS) }
                 )
             },
@@ -365,6 +367,7 @@ private fun Cast5StudioHome(
                                 state = dashboardState,
                                 text = text,
                                 onRefresh = dashboardViewModel::refreshDashboard,
+                                onNavigateToAnalytics = { navigateTo(ROUTE_ANALYTICS) },
                                 onNavigateToChannels = { navigateTo(ROUTE_CHANNELS) },
                                 onNavigateToQueue = { navigateTo(ROUTE_QUEUE) },
                                 onKaizenNameChange = dashboardViewModel::updateReviewerName,
@@ -372,6 +375,8 @@ private fun Cast5StudioHome(
                                 onKaizenIssueChange = dashboardViewModel::updateCurrentIssue,
                                 onKaizenProposalChange = dashboardViewModel::updateProposedImprovement,
                                 onKaizenBenefitChange = dashboardViewModel::updateExpectedBenefit,
+                                onPickReviewImage = dashboardViewModel::attachReviewImage,
+                                onClearReviewImage = dashboardViewModel::clearReviewImage,
                                 onClearKaizenError = dashboardViewModel::clearFormError,
                                 onSubmitKaizen = dashboardViewModel::submitKaizenReview,
                                 onMarkKaizenShipped = dashboardViewModel::markKaizenImplemented,
@@ -396,6 +401,7 @@ private fun Cast5StudioHome(
                                 text = text,
                                 onSelectTimeframe = analyticsViewModel::selectTimeframe,
                                 onRefresh = analyticsViewModel::refreshAnalytics,
+                                onNavigateToOverview = { navigateTo(ROUTE_DASHBOARD) },
                                 onNavigateToChannels = { navigateTo(ROUTE_CHANNELS) },
                                 onNavigateToQueue = { navigateTo(ROUTE_QUEUE) }
                             )
@@ -560,75 +566,91 @@ private fun StudioTopBar(
     currentRoute: String,
     linkedChannelCountFlow: StateFlow<Int>,
     onToggleLanguage: () -> Unit,
+    onOpenChannels: () -> Unit,
     onOpenSettings: () -> Unit
 ) {
     val linkedChannelCount by linkedChannelCountFlow.collectAsStateWithLifecycle()
-    TopAppBar(
-        title = {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Surface(
-                    shape = MaterialTheme.shapes.small,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(10.dp)
-                ) {}
-                Text(
-                    text = text.appTitle,
-                    style = MaterialTheme.typography.titleLarge
-                )
-            }
-        },
-        actions = {
-            Surface(
-                shape = MaterialTheme.shapes.small,
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                modifier = Modifier.padding(end = 6.dp)
-            ) {
-                Text(
-                    text = "$linkedChannelCount/5 CH",
-                    style = MonoMetricStyle,
-                    color = if (linkedChannelCount == 5) MaterialTheme.colorScheme.tertiary
-                    else MaterialTheme.colorScheme.secondary,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                )
-            }
-            Surface(
-                onClick = onToggleLanguage,
-                shape = MaterialTheme.shapes.small,
-                color = MaterialTheme.colorScheme.primaryContainer,
-                modifier = Modifier
-                    .padding(end = 4.dp)
-                    .testTag("language_toggle_button")
-            ) {
-                Text(
-                    text = if (language == AppLanguage.HINDI) "हिं / EN" else "EN / हिं",
-                    style = MonoMetricStyle,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                )
-            }
-            IconButton(
-                onClick = onOpenSettings,
-                modifier = Modifier.testTag("settings_button")
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.Settings,
-                    contentDescription = text.settingsTitle,
-                    tint = if (currentRoute == ROUTE_SETTINGS) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
+    androidx.compose.foundation.layout.Column {
+        TopAppBar(
+            title = {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Surface(
+                        shape = MaterialTheme.shapes.small,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(28.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Filled.PlayArrow,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onPrimary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
                     }
-                )
-            }
-        },
-        colors = TopAppBarDefaults.topAppBarColors(
-            containerColor = MaterialTheme.colorScheme.background,
-            titleContentColor = MaterialTheme.colorScheme.onBackground
+                    Text(
+                        text = text.appTitle,
+                        style = MaterialTheme.typography.titleLarge,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            },
+            actions = {
+                Surface(
+                    onClick = onOpenChannels,
+                    shape = MaterialTheme.shapes.small,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    modifier = Modifier.padding(end = 6.dp)
+                ) {
+                    Text(
+                        text = "$linkedChannelCount/5 CH",
+                        style = MonoMetricStyle,
+                        color = if (linkedChannelCount == 5) MaterialTheme.colorScheme.tertiary
+                        else MaterialTheme.colorScheme.secondary,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
+                    )
+                }
+                Surface(
+                    onClick = onToggleLanguage,
+                    shape = MaterialTheme.shapes.small,
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    modifier = Modifier
+                        .padding(end = 2.dp)
+                        .testTag("language_toggle_button")
+                ) {
+                    Text(
+                        text = if (language == AppLanguage.HINDI) "हिं / EN" else "EN / हिं",
+                        style = MonoMetricStyle,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
+                    )
+                }
+                IconButton(
+                    onClick = onOpenSettings,
+                    modifier = Modifier.testTag("settings_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Settings,
+                        contentDescription = text.settingsTitle,
+                        tint = if (currentRoute == ROUTE_SETTINGS) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        }
+                    )
+                }
+            },
+            colors = TopAppBarDefaults.topAppBarColors(
+                containerColor = MaterialTheme.colorScheme.background,
+                titleContentColor = MaterialTheme.colorScheme.onBackground
+            )
         )
-    )
+        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.22f))
+    }
 }
 
 @Composable
@@ -643,12 +665,6 @@ private fun rememberStudioNavItems(
             label = text.tabUpload,
             selectedIcon = Icons.Filled.CloudUpload,
             unselectedIcon = Icons.Outlined.CloudUpload
-        ),
-        StudioNavItem(
-            route = ROUTE_DASHBOARD,
-            label = text.tabDashboard,
-            selectedIcon = Icons.Filled.Dashboard,
-            unselectedIcon = Icons.Outlined.Dashboard
         ),
         StudioNavItem(
             route = ROUTE_ANALYTICS,
@@ -695,7 +711,8 @@ private fun StudioNavigationBar(
         modifier = Modifier.windowInsetsPadding(WindowInsets.navigationBars)
     ) {
         navItems.forEach { item ->
-            val selected = currentRoute == item.route
+            val selected = currentRoute == item.route ||
+                (item.route == ROUTE_ANALYTICS && currentRoute == ROUTE_DASHBOARD)
             NavigationBarItem(
                 selected = selected,
                 onClick = { onNavigate(item.route) },
@@ -731,7 +748,8 @@ private fun StudioNavigationRail(
     ) {
         Spacer(Modifier.size(12.dp))
         navItems.forEach { item ->
-            val selected = currentRoute == item.route
+            val selected = currentRoute == item.route ||
+                (item.route == ROUTE_ANALYTICS && currentRoute == ROUTE_DASHBOARD)
             NavigationRailItem(
                 selected = selected,
                 onClick = { onNavigate(item.route) },

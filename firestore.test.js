@@ -273,3 +273,59 @@ test("Kaizen reviews: owner can submit, list, mark implemented once, and delete;
     aliceDb.collection("users").doc(ALICE_UID).collection("kaizen_reviews").doc("kz_1").delete()
   );
 });
+
+test("App reviews with attached image: valid bounded imageBase64 succeeds; oversized or non-string rejected", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const ts = new Date(Date.now() - 2000);
+
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("kaizen_reviews").doc("rev_img_1").set({
+      userId: ALICE_UID,
+      reviewerName: "Aman Verma",
+      pillar: "ui_ux",
+      currentIssue: "Share button slightly small",
+      proposedImprovement: "Make share and review buttons clearer with screenshot preview",
+      expectedBenefit: "Faster bug reporting",
+      imageBase64: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+      status: "submitted",
+      updateVersion: "",
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  // Oversized imageBase64 (> 280000 chars) rejected
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("kaizen_reviews").doc("rev_img_too_big").set({
+      userId: ALICE_UID,
+      reviewerName: "Aman Verma",
+      pillar: "ui_ux",
+      currentIssue: "Too big image test",
+      proposedImprovement: "Testing size guard on review screenshot attachment",
+      expectedBenefit: "",
+      imageBase64: "A".repeat(280001),
+      status: "submitted",
+      updateVersion: "",
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  // Non-string imageBase64 rejected
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("kaizen_reviews").doc("rev_img_bad_type").set({
+      userId: ALICE_UID,
+      reviewerName: "Aman Verma",
+      pillar: "ui_ux",
+      currentIssue: "Bad type image test",
+      proposedImprovement: "Testing type guard on review screenshot attachment",
+      expectedBenefit: "",
+      imageBase64: 12345,
+      status: "submitted",
+      updateVersion: "",
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+});
+

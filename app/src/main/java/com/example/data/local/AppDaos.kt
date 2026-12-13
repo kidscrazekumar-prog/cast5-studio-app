@@ -135,6 +135,12 @@ interface UploadDao {
     suspend fun deleteBatch(batchId: String)
 
     @Query(
+        "SELECT * FROM upload_batches WHERE batchId NOT IN " +
+            "(SELECT DISTINCT batchId FROM channel_upload_tasks WHERE status IN ('QUEUED', 'INITIALIZING', 'UPLOADING'))"
+    )
+    suspend fun getInactiveBatchesOnce(): List<UploadBatchEntity>
+
+    @Query(
         "DELETE FROM upload_batches WHERE batchId NOT IN " +
             "(SELECT DISTINCT batchId FROM channel_upload_tasks WHERE status IN ('QUEUED', 'INITIALIZING', 'UPLOADING'))"
     )

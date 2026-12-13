@@ -63,6 +63,7 @@ service cloud.firestore {
              data.currentIssue is string && data.currentIssue.size() >= 3 && data.currentIssue.size() <= 300 &&
              data.proposedImprovement is string && data.proposedImprovement.size() >= 5 && data.proposedImprovement.size() <= 600 &&
              data.expectedBenefit is string && data.expectedBenefit.size() <= 200 &&
+             (!('imageBase64' in data) || (data.imageBase64 is string && data.imageBase64.size() <= 280000)) &&
              data.status in ['submitted', 'implemented'] &&
              data.updateVersion is string && data.updateVersion.size() <= 32 &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
@@ -126,7 +127,7 @@ service cloud.firestore {
                          isValidId(userId) &&
                          isValidId(reviewId) &&
                          incoming().keys().hasAll(['userId', 'reviewerName', 'pillar', 'currentIssue', 'proposedImprovement', 'expectedBenefit', 'status', 'updateVersion', 'createdAt', 'updatedAt']) &&
-                         incoming().keys().hasOnly(['userId', 'reviewerName', 'pillar', 'currentIssue', 'proposedImprovement', 'expectedBenefit', 'status', 'updateVersion', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'reviewerName', 'pillar', 'currentIssue', 'proposedImprovement', 'expectedBenefit', 'imageBase64', 'status', 'updateVersion', 'createdAt', 'updatedAt']) &&
                          incoming().status == 'submitted' &&
                          incoming().updateVersion == '' &&
                          isValidKaizenReview(incoming(), userId);

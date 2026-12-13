@@ -6,4 +6,7 @@
     <files-path
         name="fb_reminders"
         path="fb_reminders/" />
+    <files-path
+        name="review_shares"
+        path="review_shares/" />
 </paths>

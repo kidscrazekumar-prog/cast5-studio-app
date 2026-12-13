@@ -1,6 +1,7 @@
 package com.example.ui.viewmodel
 
 import android.app.Application
+import android.net.Uri
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -14,6 +15,7 @@ import com.example.data.remote.KaizenReview
 import com.example.data.remote.UserFirebaseRepository
 import com.example.data.repository.StudioRepository
 import com.example.ui.model.StudioText
+import com.example.ui.util.ReviewImageHelper
 import com.example.util.NetworkErrorHelper
 import com.example.util.UploadMetadataBuilder
 import com.google.firebase.Firebase
@@ -70,6 +72,8 @@ data class DashboardUiState(
     val kaizenFormIssue: String = "",
     val kaizenFormProposal: String = "",
     val kaizenFormBenefit: String = "",
+    val kaizenFormImageBase64: String = "",
+    val isEncodingReviewImage: Boolean = false,
     val isSubmittingKaizen: Boolean = false,
     val kaizenFormError: String? = null,
     val snackbarMessage: String? = null
@@ -81,6 +85,8 @@ private data class KaizenDraftState(
     val currentIssue: String = "",
     val proposedImprovement: String = "",
     val expectedBenefit: String = "",
+    val imageBase64: String = "",
+    val isEncodingImage: Boolean = false,
     val isSubmitting: Boolean = false,
     val isRefreshing: Boolean = false,
     val formError: String? = null,
@@ -234,6 +240,8 @@ class DashboardViewModel(
             kaizenFormIssue = draft.currentIssue,
             kaizenFormProposal = draft.proposedImprovement,
             kaizenFormBenefit = draft.expectedBenefit,
+            kaizenFormImageBase64 = draft.imageBase64,
+            isEncodingReviewImage = draft.isEncodingImage,
             isSubmittingKaizen = draft.isSubmitting,
             kaizenFormError = draft.formError,
             snackbarMessage = draft.snackbarMessage
@@ -297,6 +305,36 @@ class DashboardViewModel(
         draftState.update { it.copy(expectedBenefit = value.take(200), formError = null) }
     }
 
+    fun attachReviewImage(uri: Uri) {
+        val text = StudioText(uiState.value.language)
+        viewModelScope.launch {
+            draftState.update { it.copy(isEncodingImage = true, formError = null) }
+            ReviewImageHelper.encodeUriToBase64(getApplication(), uri).fold(
+                onSuccess = { encoded ->
+                    draftState.update {
+                        it.copy(
+                            imageBase64 = encoded,
+                            isEncodingImage = false,
+                            formError = null
+                        )
+                    }
+                },
+                onFailure = {
+                    draftState.update {
+                        it.copy(
+                            isEncodingImage = false,
+                            formError = text.reviewImageInvalidError
+                        )
+                    }
+                }
+            )
+        }
+    }
+
+    fun clearReviewImage() {
+        draftState.update { it.copy(imageBase64 = "", formError = null) }
+    }
+
     fun clearFormError() {
         draftState.update { it.copy(formError = null) }
     }
@@ -325,7 +363,7 @@ class DashboardViewModel(
             draftState.update {
                 it.copy(
                     formError = if (hi) "कृपया कम से कम 2 अक्षरों का नाम दर्ज करें।"
-                    else "Please enter contributor name (min 2 characters)."
+                    else "Please enter your name (min 2 characters)."
                 )
             }
             return
@@ -333,8 +371,8 @@ class DashboardViewModel(
         if (cleanIssue.length < 3) {
             draftState.update {
                 it.copy(
-                    formError = if (hi) "कृपया मौजूदा समस्या कम से कम 3 अक्षरों में लिखें।"
-                    else "Please describe the current gap (min 3 characters)."
+                    formError = if (hi) "कृपया समस्या या सुधार का विषय कम से कम 3 अक्षरों में लिखें।"
+                    else "Please describe what needs improvement (min 3 characters)."
                 )
             }
             return
@@ -342,8 +380,8 @@ class DashboardViewModel(
         if (cleanProposal.length < 5) {
             draftState.update {
                 it.copy(
-                    formError = if (hi) "कृपया Kaizen सुधार सुझाव कम से कम 5 अक्षरों में लिखें।"
-                    else "Please describe the Kaizen improvement (min 5 characters)."
+                    formError = if (hi) "कृपया अपना रिव्यू और सुझाव कम से कम 5 अक्षरों में लिखें।"
+                    else "Please write your review suggestion (min 5 characters)."
                 )
             }
             return
@@ -356,7 +394,8 @@ class DashboardViewModel(
                 pillar = state.kaizenFormPillar,
                 currentIssue = cleanIssue,
                 proposedImprovement = cleanProposal,
-                expectedBenefit = cleanBenefit
+                expectedBenefit = cleanBenefit,
+                imageBase64 = state.kaizenFormImageBase64
             )
             result.fold(
                 onSuccess = {
@@ -366,6 +405,7 @@ class DashboardViewModel(
                             currentIssue = "",
                             proposedImprovement = "",
                             expectedBenefit = "",
+                            imageBase64 = "",
                             formError = null,
                             snackbarMessage = text.kaizenSubmittedToast
                         )

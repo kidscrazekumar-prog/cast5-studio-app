@@ -116,42 +116,46 @@
     },
     "KaizenReview": {
       "title": "KaizenReview",
-      "description": "Industry-style Kaizen continuous improvement review submitted by a user with contributor name attribution.",
+      "description": "User-submitted app review and improvement suggestion with optional attached screenshot and contributor name attribution.",
       "type": "object",
       "properties": {
         "userId": {
           "type": "string",
-          "description": "Firebase Auth UID owning this Kaizen record."
+          "description": "Firebase Auth UID owning this review record."
         },
         "reviewerName": {
           "type": "string",
-          "description": "Contributor name shown in Kaizen Credits button and board (2 to 60 characters)."
+          "description": "Reviewer/contributor name shown on the Review Board (2 to 60 characters)."
         },
         "pillar": {
           "type": "string",
           "enum": ["ui_ux", "upload_speed", "thumbnails_seo", "scheduling", "ai_coach", "other"],
-          "description": "Kaizen improvement focus area."
+          "description": "App review focus area."
         },
         "currentIssue": {
           "type": "string",
-          "description": "Observed workflow bottleneck or issue (3 to 300 characters)."
+          "description": "Observed issue or improvement area (3 to 300 characters)."
         },
         "proposedImprovement": {
           "type": "string",
-          "description": "Suggested Kaizen improvement (5 to 600 characters)."
+          "description": "Detailed review and suggestion text (5 to 600 characters)."
         },
         "expectedBenefit": {
           "type": "string",
-          "description": "Optional expected creator impact (0 to 200 characters)."
+          "description": "Optional expected app improvement benefit (0 to 200 characters)."
+        },
+        "imageBase64": {
+          "type": "string",
+          "description": "Optional compressed JPEG screenshot/photo encoded as Base64 (up to 280000 characters)."
         },
         "status": {
           "type": "string",
           "enum": ["submitted", "implemented"],
-          "description": "Lifecycle status of the Kaizen improvement."
+          "description": "Lifecycle status of the app review."
         },
         "updateVersion": {
           "type": "string",
-          "description": "Release/update tag when marked implemented (0 to 32 characters)."
+          "description": "Release/update tag when marked addressed (0 to 32 characters)."
         },
         "createdAt": {
           "type": "string",

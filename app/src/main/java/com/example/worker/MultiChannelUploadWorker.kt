@@ -125,7 +125,7 @@ class MultiChannelUploadWorker(
                         return@async
                     }
 
-                    val activeToken = resolveFreshAccessToken(channel)
+                    var activeToken = resolveFreshAccessToken(channel)
 
                     if (thumbnailOnly) {
                         val videoId = task.uploadedVideoId
@@ -139,11 +139,13 @@ class MultiChannelUploadWorker(
                             )
                             return@async
                         }
-                        val thumbResult = apiClient.uploadThumbnail(
-                            accessToken = activeToken,
-                            videoId = videoId,
-                            thumbnailFile = thumbnailFile
-                        )
+                        val (_, thumbResult) = withTokenRetry(channel, activeToken) { token ->
+                            apiClient.uploadThumbnail(
+                                accessToken = token,
+                                videoId = videoId,
+                                thumbnailFile = thumbnailFile
+                            )
+                        }
                         thumbResult.fold(
                             onSuccess = {
                                 uploadDao.updateThumbnailState(
@@ -174,11 +176,13 @@ class MultiChannelUploadWorker(
                             )
                             return@async
                         }
-                        val playlistResult = apiClient.addVideoToPlaylist(
-                            accessToken = activeToken,
-                            playlistId = task.targetPlaylistId,
-                            videoId = videoId
-                        )
+                        val (_, playlistResult) = withTokenRetry(channel, activeToken) { token ->
+                            apiClient.addVideoToPlaylist(
+                                accessToken = token,
+                                playlistId = task.targetPlaylistId,
+                                videoId = videoId
+                            )
+                        }
                         playlistResult.fold(
                             onSuccess = {
                                 uploadDao.updatePlaylistState(
@@ -244,64 +248,68 @@ class MultiChannelUploadWorker(
                     var lastReportTime = 0L
                     var lastReportedPercent = initialPct
                     var latestUploadedBytes = initialBytes
-                    val result = apiClient.uploadVideoResumable(
-                        accessToken = activeToken,
-                        videoFile = videoFile,
-                        mimeType = batch.mimeType,
-                        title = effectiveTitle,
-                        description = effectiveDescription,
-                        tags = effectiveTags,
-                        categoryId = batch.categoryId,
-                        privacyStatus = batch.privacyStatus,
-                        madeForKids = batch.madeForKids,
-                        publishAt = publishAtIso,
-                        existingSessionUri = task.resumableSessionUri,
-                        onSessionCreated = { sessionUri ->
-                            uploadDao.updateSessionUri(task.taskId, sessionUri)
-                        },
-                        shouldCancel = {
-                            uploadDao.getTaskById(task.taskId)?.status == UploadTaskStatus.CANCELLED.name
-                        },
-                        onProgress = { uploadedBytes, totalBytes, percent ->
-                            latestUploadedBytes = uploadedBytes
-                            val now = System.currentTimeMillis()
-                            val shouldPersist = percent == 100 ||
-                                (now - lastReportTime >= 900L && percent != lastReportedPercent)
-                            if (shouldPersist) {
-                                lastReportTime = now
-                                lastReportedPercent = percent
-                                channelProgress[task.taskId] = percent
-                                val currentStatus = uploadDao.getTaskById(task.taskId)?.status
-                                if (currentStatus != UploadTaskStatus.CANCELLED.name) {
-                                    uploadDao.updateTaskState(
-                                        taskId = task.taskId,
-                                        status = UploadTaskStatus.UPLOADING.name,
-                                        progressPercent = percent,
-                                        uploadedBytes = uploadedBytes,
-                                        totalBytes = totalBytes,
-                                        uploadedVideoId = null,
-                                        errorMessage = null,
-                                        thumbnailStatus = ThumbnailUploadStatus.NONE.name
-                                    )
-                                }
-                                val prevNotif = lastForegroundUpdateMs.get()
-                                if (percent == 100 || (now - prevNotif >= 1000L && lastForegroundUpdateMs.compareAndSet(prevNotif, now))) {
-                                    val avgPercent = if (channelProgress.isNotEmpty()) {
-                                        channelProgress.values.sum() / channelProgress.size
-                                    } else {
-                                        percent
-                                    }
-                                    setForeground(
-                                        createForegroundInfo(
-                                            notificationId = notificationId,
-                                            contentText = "${targetTasks.size} channels • $avgPercent%",
-                                            progress = avgPercent
+                    val (tokenAfterUpload, result) = withTokenRetry(channel, activeToken) { token ->
+                        apiClient.uploadVideoResumable(
+                            accessToken = token,
+                            videoFile = videoFile,
+                            mimeType = batch.mimeType,
+                            title = effectiveTitle,
+                            description = effectiveDescription,
+                            tags = effectiveTags,
+                            categoryId = batch.categoryId,
+                            privacyStatus = batch.privacyStatus,
+                            madeForKids = batch.madeForKids,
+                            publishAt = publishAtIso,
+                            existingSessionUri = uploadDao.getTaskById(task.taskId)?.resumableSessionUri
+                                ?: task.resumableSessionUri,
+                            onSessionCreated = { sessionUri ->
+                                uploadDao.updateSessionUri(task.taskId, sessionUri)
+                            },
+                            shouldCancel = {
+                                uploadDao.getTaskById(task.taskId)?.status == UploadTaskStatus.CANCELLED.name
+                            },
+                            onProgress = { uploadedBytes, totalBytes, percent ->
+                                latestUploadedBytes = uploadedBytes
+                                val now = System.currentTimeMillis()
+                                val shouldPersist = percent == 100 ||
+                                    (now - lastReportTime >= 900L && percent != lastReportedPercent)
+                                if (shouldPersist) {
+                                    lastReportTime = now
+                                    lastReportedPercent = percent
+                                    channelProgress[task.taskId] = percent
+                                    val currentStatus = uploadDao.getTaskById(task.taskId)?.status
+                                    if (currentStatus != UploadTaskStatus.CANCELLED.name) {
+                                        uploadDao.updateTaskState(
+                                            taskId = task.taskId,
+                                            status = UploadTaskStatus.UPLOADING.name,
+                                            progressPercent = percent,
+                                            uploadedBytes = uploadedBytes,
+                                            totalBytes = totalBytes,
+                                            uploadedVideoId = null,
+                                            errorMessage = null,
+                                            thumbnailStatus = ThumbnailUploadStatus.NONE.name
                                         )
-                                    )
+                                    }
+                                    val prevNotif = lastForegroundUpdateMs.get()
+                                    if (percent == 100 || (now - prevNotif >= 1000L && lastForegroundUpdateMs.compareAndSet(prevNotif, now))) {
+                                        val avgPercent = if (channelProgress.isNotEmpty()) {
+                                            channelProgress.values.sum() / channelProgress.size
+                                        } else {
+                                            percent
+                                        }
+                                        setForeground(
+                                            createForegroundInfo(
+                                                notificationId = notificationId,
+                                                contentText = "${targetTasks.size} channels • $avgPercent%",
+                                                progress = avgPercent
+                                            )
+                                        )
+                                    }
                                 }
                             }
-                        }
-                    )
+                        )
+                    }
+                    activeToken = tokenAfterUpload
 
                     result.fold(
                         onSuccess = { videoId ->
@@ -312,11 +320,14 @@ class MultiChannelUploadWorker(
                                 thumbnailFile.exists() &&
                                 thumbnailFile.length() > 0L
                             ) {
-                                val thumbResult = apiClient.uploadThumbnail(
-                                    accessToken = activeToken,
-                                    videoId = videoId,
-                                    thumbnailFile = thumbnailFile
-                                )
+                                val (tokenAfterThumb, thumbResult) = withTokenRetry(channel, activeToken) { token ->
+                                    apiClient.uploadThumbnail(
+                                        accessToken = token,
+                                        videoId = videoId,
+                                        thumbnailFile = thumbnailFile
+                                    )
+                                }
+                                activeToken = tokenAfterThumb
                                 if (thumbResult.isSuccess) {
                                     thumbStatus = ThumbnailUploadStatus.APPLIED.name
                                 } else {
@@ -328,11 +339,14 @@ class MultiChannelUploadWorker(
                             var playlistStatus = PlaylistAttachStatus.NONE.name
                             var playlistWarning: String? = null
                             if (videoId != "uploaded" && task.targetPlaylistId.isNotBlank()) {
-                                val playlistResult = apiClient.addVideoToPlaylist(
-                                    accessToken = activeToken,
-                                    playlistId = task.targetPlaylistId,
-                                    videoId = videoId
-                                )
+                                val (tokenAfterPlaylist, playlistResult) = withTokenRetry(channel, activeToken) { token ->
+                                    apiClient.addVideoToPlaylist(
+                                        accessToken = token,
+                                        playlistId = task.targetPlaylistId,
+                                        videoId = videoId
+                                    )
+                                }
+                                activeToken = tokenAfterPlaylist
                                 if (playlistResult.isSuccess) {
                                     playlistStatus = PlaylistAttachStatus.APPLIED.name
                                 } else {
@@ -407,20 +421,43 @@ class MultiChannelUploadWorker(
         var activeToken = channel.accessToken
         val ageMs = System.currentTimeMillis() - channel.tokenAcquiredAt
         if (ageMs > 45 * 60 * 1000L) {
-            val refreshed = YouTubeAuthManager.trySilentTokenRefresh(
-                applicationContext,
-                channel.accountEmail
-            )
-            if (!refreshed.isNullOrBlank()) {
-                activeToken = refreshed
-                channelDao.updateToken(
-                    slotIndex = channel.slotIndex,
-                    token = refreshed,
-                    acquiredAt = System.currentTimeMillis()
-                )
-            }
+            forceRefreshAccessToken(channel)?.let { activeToken = it }
         }
         return activeToken
+    }
+
+    private suspend fun forceRefreshAccessToken(channel: ChannelEntity): String? {
+        val refreshed = YouTubeAuthManager.trySilentTokenRefresh(
+            applicationContext,
+            channel.accountEmail
+        )
+        if (!refreshed.isNullOrBlank()) {
+            channelDao.updateToken(
+                slotIndex = channel.slotIndex,
+                token = refreshed,
+                acquiredAt = System.currentTimeMillis()
+            )
+            return refreshed
+        }
+        return null
+    }
+
+    private suspend fun <T> withTokenRetry(
+        channel: ChannelEntity,
+        initialToken: String,
+        block: suspend (token: String) -> kotlin.Result<T>
+    ): Pair<String, kotlin.Result<T>> {
+        var currentToken = initialToken
+        var result = block(currentToken)
+        val err = result.exceptionOrNull()
+        if (err is YouTubeApiException && err.httpCode == 401) {
+            val refreshed = forceRefreshAccessToken(channel)
+            if (!refreshed.isNullOrBlank() && refreshed != currentToken) {
+                currentToken = refreshed
+                result = block(currentToken)
+            }
+        }
+        return currentToken to result
     }
 
     private fun postCompletionNotification(
