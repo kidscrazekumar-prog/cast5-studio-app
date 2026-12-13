@@ -148,6 +148,10 @@
           "type": "string",
           "description": "Optional compressed JPEG screenshot/photo encoded as Base64 (up to 280000 characters)."
         },
+        "upvoteCount": {
+          "type": "integer",
+          "description": "Optional upvote counter (defaults to 0)."
+        },
         "status": {
           "type": "string",
           "enum": ["submitted", "implemented"],
@@ -169,6 +173,104 @@
         }
       },
       "required": ["userId", "reviewerName", "pillar", "currentIssue", "proposedImprovement", "expectedBenefit", "status", "updateVersion", "createdAt", "updatedAt"]
+    },
+    "CommunityReview": {
+      "title": "CommunityReview",
+      "description": "Shared community app review with optional screenshot and atomic upvote counter (no PII).",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the review author."
+        },
+        "reviewerName": {
+          "type": "string",
+          "description": "Public reviewer display name (2 to 60 characters)."
+        },
+        "pillar": {
+          "type": "string",
+          "enum": ["ui_ux", "upload_speed", "thumbnails_seo", "scheduling", "ai_coach", "other"],
+          "description": "App review category."
+        },
+        "currentIssue": {
+          "type": "string",
+          "description": "Observed issue or improvement area (3 to 300 characters)."
+        },
+        "proposedImprovement": {
+          "type": "string",
+          "description": "Detailed review and suggestion text (5 to 600 characters)."
+        },
+        "expectedBenefit": {
+          "type": "string",
+          "description": "Optional expected benefit (0 to 200 characters)."
+        },
+        "imageBase64": {
+          "type": "string",
+          "description": "Optional compressed JPEG screenshot/photo encoded as Base64 (up to 280000 characters)."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["submitted", "implemented"],
+          "description": "Lifecycle status of the review."
+        },
+        "updateVersion": {
+          "type": "string",
+          "description": "Release/update tag when marked addressed (0 to 32 characters)."
+        },
+        "upvoteCount": {
+          "type": "integer",
+          "description": "Total community upvotes maintained atomically via batch writes."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written with FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written with FieldValue.serverTimestamp()."
+        }
+      },
+      "required": ["userId", "reviewerName", "pillar", "currentIssue", "proposedImprovement", "expectedBenefit", "status", "updateVersion", "upvoteCount", "createdAt", "updatedAt"]
+    },
+    "ReviewUpvote": {
+      "title": "ReviewUpvote",
+      "description": "Per-user atomic vote lock document under a community review.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the voter."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written with FieldValue.serverTimestamp()."
+        }
+      },
+      "required": ["userId", "createdAt"]
+    },
+    "UserUpvotedReview": {
+      "title": "UserUpvotedReview",
+      "description": "Per-user index of community review IDs upvoted by this user.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID owning this upvote index entry."
+        },
+        "reviewId": {
+          "type": "string",
+          "description": "ID of the upvoted community_reviews document."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written with FieldValue.serverTimestamp()."
+        }
+      },
+      "required": ["userId", "reviewId", "createdAt"]
     }
   },
   "firestore": {
@@ -186,7 +288,19 @@
     },
     "/users/{userId}/kaizen_reviews/{reviewId}": {
       "schema": { "$ref": "#/entities/KaizenReview" },
-      "description": "Kaizen improvement reviews and contributor attributions scoped under {userId}."
+      "description": "Legacy personal app reviews scoped under {userId}."
+    },
+    "/users/{userId}/review_upvotes/{reviewId}": {
+      "schema": { "$ref": "#/entities/UserUpvotedReview" },
+      "description": "User's upvoted community review IDs strictly scoped under {userId}."
+    },
+    "/community_reviews/{reviewId}": {
+      "schema": { "$ref": "#/entities/CommunityReview" },
+      "description": "Shared community app reviews visible to signed-in users for feedback and upvoting."
+    },
+    "/community_reviews/{reviewId}/upvotes/{voterId}": {
+      "schema": { "$ref": "#/entities/ReviewUpvote" },
+      "description": "Per-user upvote lock enforcing one vote per user per review."
     }
   }
 }

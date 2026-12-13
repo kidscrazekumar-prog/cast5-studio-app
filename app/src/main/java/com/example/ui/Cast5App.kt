@@ -370,6 +370,8 @@ private fun Cast5StudioHome(
                                 onNavigateToAnalytics = { navigateTo(ROUTE_ANALYTICS) },
                                 onNavigateToChannels = { navigateTo(ROUTE_CHANNELS) },
                                 onNavigateToQueue = { navigateTo(ROUTE_QUEUE) },
+                                onSelectReviewFilter = dashboardViewModel::selectReviewFilter,
+                                onToggleReviewUpvote = dashboardViewModel::toggleReviewUpvote,
                                 onKaizenNameChange = dashboardViewModel::updateReviewerName,
                                 onKaizenPillarChange = dashboardViewModel::updatePillar,
                                 onKaizenIssueChange = dashboardViewModel::updateCurrentIssue,

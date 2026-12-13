@@ -114,7 +114,7 @@ class SettingsViewModel(
             )
 
     private val kaizenSummaryFlow: StateFlow<Pair<List<String>, Int>> =
-        userFirebaseRepository.observeKaizenReviews(userId)
+        userFirebaseRepository.observeCommunityReviews()
             .map { reviews ->
                 val names = reviews
                     .sortedByDescending { it.status == "implemented" }
@@ -124,7 +124,10 @@ class SettingsViewModel(
                 val shipped = reviews.count { it.status == "implemented" }
                 names to shipped
             }
-            .catch { emit(emptyList<String>() to 0) }
+            .catch { error ->
+                if (error is CancellationException) throw error
+                emit(emptyList<String>() to 0)
+            }
             .stateIn(
                 scope = viewModelScope,
                 started = SharingStarted.WhileSubscribed(5000L),

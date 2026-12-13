@@ -34,9 +34,23 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.util.Calendar
 
+enum class ReviewBoardFilter {
+    TOP_VOTED,
+    NEWEST,
+    MY_REVIEWS
+}
+
+@Immutable
+data class ReviewBoardItem(
+    val review: KaizenReview,
+    val isSharedCommunity: Boolean,
+    val isOwnReview: Boolean,
+    val isUpvotedByMe: Boolean
+)
+
 sealed interface KaizenListUiState {
     data object Loading : KaizenListUiState
-    data class Success(val reviews: List<KaizenReview>) : KaizenListUiState
+    data class Success(val reviews: List<ReviewBoardItem>) : KaizenListUiState
     data class Error(val message: String) : KaizenListUiState
 }
 
@@ -65,6 +79,8 @@ data class DashboardUiState(
     val metrics: StudioDashboardMetrics = StudioDashboardMetrics(),
     val isRefreshing: Boolean = false,
     val kaizenState: KaizenListUiState = KaizenListUiState.Loading,
+    val reviewFilter: ReviewBoardFilter = ReviewBoardFilter.TOP_VOTED,
+    val upvotingReviewId: String? = null,
     val contributorNames: List<String> = emptyList(),
     val shippedCount: Int = 0,
     val kaizenFormName: String = "",
@@ -86,6 +102,8 @@ private data class KaizenDraftState(
     val proposedImprovement: String = "",
     val expectedBenefit: String = "",
     val imageBase64: String = "",
+    val reviewFilter: ReviewBoardFilter = ReviewBoardFilter.TOP_VOTED,
+    val upvotingReviewId: String? = null,
     val isEncodingImage: Boolean = false,
     val isSubmitting: Boolean = false,
     val isRefreshing: Boolean = false,
@@ -106,56 +124,73 @@ class DashboardViewModel(
         KaizenDraftState(reviewerName = initialUserName)
     )
 
-    private sealed interface KaizenLoadResult {
-        data object Loading : KaizenLoadResult
-        data class Loaded(val reviews: List<KaizenReview>) : KaizenLoadResult
-        data class Failed(val error: Throwable) : KaizenLoadResult
+    private sealed interface ReviewsLoadResult {
+        data object Loading : ReviewsLoadResult
+        data class Loaded(val items: List<ReviewBoardItem>) : ReviewsLoadResult
+        data class Failed(val error: Throwable) : ReviewsLoadResult
     }
 
-    private val kaizenLoadFlow: StateFlow<KaizenLoadResult> =
-        userFirebaseRepository.observeKaizenReviews(userId)
-            .map<List<KaizenReview>, KaizenLoadResult> { KaizenLoadResult.Loaded(it) }
+    private val communityReviewsFlow: StateFlow<ReviewsLoadResult> = combine(
+        userFirebaseRepository.observeCommunityReviews()
+            .map<List<KaizenReview>, Result<List<KaizenReview>>> { Result.success(it) }
             .catch { error ->
                 val firestoreError = generateSequence(error) { it.cause }
                     .filterIsInstance<FirebaseFirestoreException>()
                     .firstOrNull()
                 if (firestoreError == null && error is CancellationException) throw error
-                emit(KaizenLoadResult.Failed(firestoreError ?: error))
+                emit(Result.failure(firestoreError ?: error))
+            },
+        userFirebaseRepository.observeKaizenReviews(userId)
+            .catch { error ->
+                if (error is CancellationException) throw error
+                emit(emptyList())
+            },
+        userFirebaseRepository.observeUserUpvotedReviewIds(userId)
+            .catch { error ->
+                if (error is CancellationException) throw error
+                emit(emptySet())
             }
-            .stateIn(
-                scope = viewModelScope,
-                started = SharingStarted.WhileSubscribed(5000L),
-                initialValue = KaizenLoadResult.Loading
-            )
-
-    val kaizenReviewsSummaryFlow: StateFlow<Pair<List<String>, Int>> = kaizenLoadFlow
-        .map { result ->
-            if (result is KaizenLoadResult.Loaded) {
-                val shippedFirst = result.reviews
-                    .sortedByDescending { it.status == "implemented" }
-                    .map { it.reviewerName.trim() }
-                    .filter { it.isNotBlank() }
-                    .distinct()
-                val shipped = result.reviews.count { it.status == "implemented" }
-                shippedFirst to shipped
-            } else {
-                emptyList<String>() to 0
+    ) { communityResult, legacyPersonalReviews, upvotedIds ->
+        communityResult.fold(
+            onSuccess = { communityReviews ->
+                val communityIds = communityReviews.map { it.id }.toSet()
+                val sharedItems = communityReviews.map { review ->
+                    ReviewBoardItem(
+                        review = review,
+                        isSharedCommunity = true,
+                        isOwnReview = review.userId == userId,
+                        isUpvotedByMe = review.id in upvotedIds
+                    )
+                }
+                val legacyItems = legacyPersonalReviews
+                    .filter { it.id !in communityIds }
+                    .map { review ->
+                        ReviewBoardItem(
+                            review = review,
+                            isSharedCommunity = false,
+                            isOwnReview = true,
+                            isUpvotedByMe = false
+                        )
+                    }
+                ReviewsLoadResult.Loaded(sharedItems + legacyItems)
+            },
+            onFailure = { err ->
+                ReviewsLoadResult.Failed(err)
             }
-        }
-        .distinctUntilChanged()
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5000L),
-            initialValue = emptyList<String>() to 0
         )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000L),
+        initialValue = ReviewsLoadResult.Loading
+    )
 
     val uiState: StateFlow<DashboardUiState> = combine(
         preferencesManager.languageFlow.distinctUntilChanged(),
         studioRepository.channelsFlow.distinctUntilChanged(),
         studioRepository.batchesFlow.distinctUntilChanged(),
-        kaizenLoadFlow,
+        communityReviewsFlow,
         draftState
-    ) { language, channels, batches, kaizenResult, draft ->
+    ) { language, channels, batches, reviewsResult, draft ->
         val allTasks = batches.flatMap { it.tasks }
         val completed = allTasks.count { it.status == UploadTaskStatus.COMPLETED.name }
         val failed = allTasks.count { it.status == UploadTaskStatus.FAILED.name }
@@ -211,17 +246,34 @@ class DashboardViewModel(
             dailyQuotaUsedUnits = quotaUsed
         )
 
-        val kaizenUi = when (kaizenResult) {
-            KaizenLoadResult.Loading -> KaizenListUiState.Loading
-            is KaizenLoadResult.Loaded -> KaizenListUiState.Success(kaizenResult.reviews)
-            is KaizenLoadResult.Failed -> KaizenListUiState.Error(
-                NetworkErrorHelper.toFriendlyErrorMessage(kaizenResult.error, language)
+        val allItems = (reviewsResult as? ReviewsLoadResult.Loaded)?.items.orEmpty()
+        val filteredAndSorted = when (draft.reviewFilter) {
+            ReviewBoardFilter.TOP_VOTED -> allItems.sortedWith(
+                compareByDescending<ReviewBoardItem> { it.review.upvoteCount }
+                    .thenByDescending { it.review.createdAt?.seconds ?: 0L }
+            )
+            ReviewBoardFilter.NEWEST -> allItems.sortedByDescending {
+                it.review.createdAt?.seconds ?: 0L
+            }
+            ReviewBoardFilter.MY_REVIEWS -> allItems
+                .filter { it.isOwnReview }
+                .sortedByDescending { it.review.createdAt?.seconds ?: 0L }
+        }
+
+        val kaizenUi = when (reviewsResult) {
+            ReviewsLoadResult.Loading -> KaizenListUiState.Loading
+            is ReviewsLoadResult.Loaded -> KaizenListUiState.Success(filteredAndSorted)
+            is ReviewsLoadResult.Failed -> KaizenListUiState.Error(
+                NetworkErrorHelper.toFriendlyErrorMessage(reviewsResult.error, language)
             )
         }
 
-        val reviewsList = (kaizenResult as? KaizenLoadResult.Loaded)?.reviews.orEmpty()
-        val orderedNames = reviewsList
-            .sortedByDescending { it.status == "implemented" }
+        val orderedNames = allItems
+            .map { it.review }
+            .sortedWith(
+                compareByDescending<KaizenReview> { it.status == "implemented" }
+                    .thenByDescending { it.upvoteCount }
+            )
             .map { it.reviewerName.trim() }
             .filter { it.isNotBlank() }
             .distinct()
@@ -233,8 +285,10 @@ class DashboardViewModel(
             metrics = metrics,
             isRefreshing = draft.isRefreshing,
             kaizenState = kaizenUi,
+            reviewFilter = draft.reviewFilter,
+            upvotingReviewId = draft.upvotingReviewId,
             contributorNames = orderedNames,
-            shippedCount = reviewsList.count { it.status == "implemented" },
+            shippedCount = allItems.count { it.review.status == "implemented" },
             kaizenFormName = draft.reviewerName,
             kaizenFormPillar = draft.pillar,
             kaizenFormIssue = draft.currentIssue,
@@ -282,6 +336,32 @@ class DashboardViewModel(
                     }
                 }
             )
+        }
+    }
+
+    fun selectReviewFilter(filter: ReviewBoardFilter) {
+        draftState.update { it.copy(reviewFilter = filter) }
+    }
+
+    fun toggleReviewUpvote(item: ReviewBoardItem) {
+        if (!item.isSharedCommunity || item.review.id.isBlank()) return
+        if (draftState.value.upvotingReviewId != null) return
+        val lang = uiState.value.language
+        if (!NetworkErrorHelper.isInternetAvailable(getApplication())) {
+            draftState.update { it.copy(snackbarMessage = NetworkErrorHelper.offlineMessage(lang)) }
+            return
+        }
+        viewModelScope.launch {
+            draftState.update { it.copy(upvotingReviewId = item.review.id) }
+            userFirebaseRepository.toggleCommunityReviewUpvote(
+                reviewId = item.review.id,
+                currentlyUpvoted = item.isUpvotedByMe
+            ).onFailure { err ->
+                draftState.update {
+                    it.copy(snackbarMessage = NetworkErrorHelper.toFriendlyErrorMessage(err, lang))
+                }
+            }
+            draftState.update { it.copy(upvotingReviewId = null) }
         }
     }
 
@@ -424,7 +504,7 @@ class DashboardViewModel(
         }
     }
 
-    fun markKaizenImplemented(reviewId: String, updateVersion: String) {
+    fun markKaizenImplemented(reviewId: String, updateVersion: String, isSharedCommunity: Boolean) {
         val lang = uiState.value.language
         val text = StudioText(lang)
         if (!NetworkErrorHelper.isInternetAvailable(getApplication())) {
@@ -432,7 +512,7 @@ class DashboardViewModel(
             return
         }
         viewModelScope.launch {
-            userFirebaseRepository.markKaizenImplemented(reviewId, updateVersion).fold(
+            userFirebaseRepository.markKaizenImplemented(reviewId, updateVersion, isSharedCommunity).fold(
                 onSuccess = {
                     draftState.update { it.copy(snackbarMessage = text.kaizenShippedToast) }
                 },
@@ -445,14 +525,14 @@ class DashboardViewModel(
         }
     }
 
-    fun deleteKaizenReview(reviewId: String) {
+    fun deleteKaizenReview(reviewId: String, isSharedCommunity: Boolean) {
         val lang = uiState.value.language
         if (!NetworkErrorHelper.isInternetAvailable(getApplication())) {
             draftState.update { it.copy(snackbarMessage = NetworkErrorHelper.offlineMessage(lang)) }
             return
         }
         viewModelScope.launch {
-            userFirebaseRepository.deleteKaizenReview(reviewId).onFailure { err ->
+            userFirebaseRepository.deleteKaizenReview(reviewId, isSharedCommunity).onFailure { err ->
                 draftState.update {
                     it.copy(snackbarMessage = NetworkErrorHelper.toFriendlyErrorMessage(err, lang))
                 }

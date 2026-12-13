@@ -329,3 +329,105 @@ test("App reviews with attached image: valid bounded imageBase64 succeeds; overs
   );
 });
 
+test("Community reviews: any signed-in user can view and atomically upvote/unvote; spoofing and non-author edit/delete fail", async () => {
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const ts = new Date(Date.now() - 4000);
+
+  // Unauthenticated read fails
+  await assertFails(unauthDb.collection("community_reviews").get());
+
+  // Alice creates a shared community review
+  const reviewRefAlice = aliceDb.collection("community_reviews").doc("comm_1");
+  await assertSucceeds(
+    reviewRefAlice.set({
+      userId: ALICE_UID,
+      reviewerName: "Alice Creator",
+      pillar: "upload_speed",
+      currentIssue: "Need faster thumbnail check",
+      proposedImprovement: "Show thumbnail size warning before upload starts",
+      expectedBenefit: "Saves failed uploads",
+      status: "submitted",
+      updateVersion: "",
+      upvoteCount: 0,
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  // Bob can list & read community reviews
+  await assertSucceeds(bobDb.collection("community_reviews").orderBy("createdAt", "desc").get());
+  await assertSucceeds(bobDb.collection("community_reviews").doc("comm_1").get());
+
+  // Bob cannot modify Alice's text, mark shipped, or delete Alice's review
+  await assertFails(
+    bobDb.collection("community_reviews").doc("comm_1").update({
+      status: "implemented",
+      updateVersion: "v9.9",
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+  await assertFails(bobDb.collection("community_reviews").doc("comm_1").delete());
+
+  // Bob CANNOT spoof upvoteCount directly without creating upvotes/bob in the same batch
+  await assertFails(
+    bobDb.collection("community_reviews").doc("comm_1").update({
+      upvoteCount: 5,
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+
+  // Bob atomically upvotes via batch (review +1 + upvotes/bob + users/bob/review_upvotes/comm_1)
+  const upvoteTime = new Date(Date.now() - 1000);
+  const upBatch = bobDb.batch();
+  upBatch.update(bobDb.collection("community_reviews").doc("comm_1"), {
+    upvoteCount: 1,
+    updatedAt: upvoteTime,
+  });
+  upBatch.set(bobDb.collection("community_reviews").doc("comm_1").collection("upvotes").doc(BOB_UID), {
+    userId: BOB_UID,
+    createdAt: upvoteTime,
+  });
+  upBatch.set(bobDb.collection("users").doc(BOB_UID).collection("review_upvotes").doc("comm_1"), {
+    userId: BOB_UID,
+    reviewId: "comm_1",
+    createdAt: upvoteTime,
+  });
+  await assertSucceeds(upBatch.commit());
+
+  // Bob cannot upvote twice (+1 again fails because upvotes/bob already exists)
+  const dupBatch = bobDb.batch();
+  dupBatch.update(bobDb.collection("community_reviews").doc("comm_1"), {
+    upvoteCount: 2,
+    updatedAt: new Date(Date.now() - 500),
+  });
+  dupBatch.set(bobDb.collection("community_reviews").doc("comm_1").collection("upvotes").doc(BOB_UID), {
+    userId: BOB_UID,
+    createdAt: new Date(Date.now() - 500),
+  });
+  await assertFails(dupBatch.commit());
+
+  // Bob atomically removes his upvote
+  const downTime = new Date(Date.now() - 400);
+  const downBatch = bobDb.batch();
+  downBatch.update(bobDb.collection("community_reviews").doc("comm_1"), {
+    upvoteCount: 0,
+    updatedAt: downTime,
+  });
+  downBatch.delete(bobDb.collection("community_reviews").doc("comm_1").collection("upvotes").doc(BOB_UID));
+  downBatch.delete(bobDb.collection("users").doc(BOB_UID).collection("review_upvotes").doc("comm_1"));
+  await assertSucceeds(downBatch.commit());
+
+  // Alice marks her own review shipped once, then deletes it
+  await assertSucceeds(
+    reviewRefAlice.update({
+      status: "implemented",
+      updateVersion: "v2.2",
+      updatedAt: new Date(Date.now() - 200),
+    })
+  );
+  await assertSucceeds(reviewRefAlice.delete());
+});
+
+

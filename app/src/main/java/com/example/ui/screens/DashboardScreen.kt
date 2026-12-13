@@ -63,17 +63,19 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.example.data.local.UploadTaskStatus
-import com.example.data.remote.KaizenReview
 import com.example.ui.components.KaizenContributorsDialog
 import com.example.ui.components.KaizenReviewItemCard
 import com.example.ui.components.KaizenShipUpdateDialog
 import com.example.ui.components.KaizenSubmitDialog
+import com.example.ui.components.ReviewFilterChipsRow
 import com.example.ui.model.StudioText
 import com.example.ui.theme.MonoMetricStyle
 import com.example.ui.util.formatSubscriberCount
 import com.example.ui.util.formatTimestamp
 import com.example.ui.viewmodel.DashboardUiState
 import com.example.ui.viewmodel.KaizenListUiState
+import com.example.ui.viewmodel.ReviewBoardFilter
+import com.example.ui.viewmodel.ReviewBoardItem
 
 import com.example.util.UploadMetadataBuilder
 
@@ -86,6 +88,8 @@ fun DashboardScreen(
     onNavigateToAnalytics: () -> Unit = {},
     onNavigateToChannels: () -> Unit,
     onNavigateToQueue: () -> Unit,
+    onSelectReviewFilter: (ReviewBoardFilter) -> Unit,
+    onToggleReviewUpvote: (ReviewBoardItem) -> Unit,
     onKaizenNameChange: (String) -> Unit,
     onKaizenPillarChange: (String) -> Unit,
     onKaizenIssueChange: (String) -> Unit,
@@ -95,14 +99,14 @@ fun DashboardScreen(
     onClearReviewImage: () -> Unit,
     onClearKaizenError: () -> Unit,
     onSubmitKaizen: (() -> Unit) -> Unit,
-    onMarkKaizenShipped: (String, String) -> Unit,
-    onDeleteKaizen: (String) -> Unit,
+    onMarkKaizenShipped: (String, String, Boolean) -> Unit,
+    onDeleteKaizen: (String, Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     var showKaizenSubmitDialog by remember { mutableStateOf(false) }
     var showKaizenCreditsDialog by remember { mutableStateOf(false) }
-    var pendingShipReview by remember { mutableStateOf<KaizenReview?>(null) }
+    var pendingShipReview by remember { mutableStateOf<ReviewBoardItem?>(null) }
 
     PullToRefreshBox(
         isRefreshing = state.isRefreshing,
@@ -465,6 +469,12 @@ fun DashboardScreen(
                             }
                         }
 
+                        ReviewFilterChipsRow(
+                            selectedFilter = state.reviewFilter,
+                            text = text,
+                            onSelectFilter = onSelectReviewFilter
+                        )
+
                         when (val kaizen = state.kaizenState) {
                             is KaizenListUiState.Loading -> {
                                 Row(
@@ -494,18 +504,26 @@ fun DashboardScreen(
                             is KaizenListUiState.Success -> {
                                 if (kaizen.reviews.isEmpty()) {
                                     Text(
-                                        text = text.kaizenEmptyDesc,
+                                        text = if (state.reviewFilter == ReviewBoardFilter.MY_REVIEWS) {
+                                            text.reviewEmptyFilterMine
+                                        } else {
+                                            text.kaizenEmptyDesc
+                                        },
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 } else {
                                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        kaizen.reviews.take(3).forEach { review ->
+                                        kaizen.reviews.take(3).forEach { item ->
                                             KaizenReviewItemCard(
-                                                review = review,
+                                                item = item,
                                                 text = text,
-                                                onMarkShipped = { pendingShipReview = review },
-                                                onDelete = { onDeleteKaizen(review.id) }
+                                                isUpvoting = state.upvotingReviewId == item.review.id,
+                                                onToggleUpvote = { onToggleReviewUpvote(item) },
+                                                onMarkShipped = { pendingShipReview = item },
+                                                onDelete = {
+                                                    onDeleteKaizen(item.review.id, item.isSharedCommunity)
+                                                }
                                             )
                                         }
                                     }
@@ -731,12 +749,16 @@ fun DashboardScreen(
         KaizenContributorsDialog(
             state = state,
             text = text,
+            onSelectFilter = onSelectReviewFilter,
+            onToggleUpvote = onToggleReviewUpvote,
             onOpenSubmitForm = {
                 onClearKaizenError()
                 showKaizenSubmitDialog = true
             },
-            onMarkShipped = { review -> pendingShipReview = review },
-            onDeleteReview = onDeleteKaizen,
+            onMarkShipped = { item -> pendingShipReview = item },
+            onDeleteReview = { item ->
+                onDeleteKaizen(item.review.id, item.isSharedCommunity)
+            },
             onDismiss = { showKaizenCreditsDialog = false }
         )
     }
@@ -744,10 +766,10 @@ fun DashboardScreen(
     val shipTarget = pendingShipReview
     if (shipTarget != null) {
         KaizenShipUpdateDialog(
-            review = shipTarget,
+            item = shipTarget,
             text = text,
             onConfirm = { version ->
-                onMarkKaizenShipped(shipTarget.id, version)
+                onMarkKaizenShipped(shipTarget.review.id, version, shipTarget.isSharedCommunity)
                 pendingShipReview = null
             },
             onDismiss = { pendingShipReview = null }

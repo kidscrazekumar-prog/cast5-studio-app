@@ -70,6 +70,21 @@ service cloud.firestore {
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
 
+    function isValidCommunityReview(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.reviewerName is string && data.reviewerName.size() >= 2 && data.reviewerName.size() <= 60 &&
+             data.pillar in ['ui_ux', 'upload_speed', 'thumbnails_seo', 'scheduling', 'ai_coach', 'other'] &&
+             data.currentIssue is string && data.currentIssue.size() >= 3 && data.currentIssue.size() <= 300 &&
+             data.proposedImprovement is string && data.proposedImprovement.size() >= 5 && data.proposedImprovement.size() <= 600 &&
+             data.expectedBenefit is string && data.expectedBenefit.size() <= 200 &&
+             (!('imageBase64' in data) || (data.imageBase64 is string && data.imageBase64.size() <= 280000)) &&
+             data.status in ['submitted', 'implemented'] &&
+             data.updateVersion is string && data.updateVersion.size() <= 32 &&
+             data.upvoteCount is int && data.upvoteCount >= 0 && data.upvoteCount <= 1000000 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
     match /users/{userId} {
       allow get: if isOwner(userId) && isValidId(userId);
       allow list: if false;
@@ -143,6 +158,90 @@ service cloud.firestore {
                          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updateVersion', 'updatedAt']);
 
         allow delete: if isOwner(userId) && isValidId(userId) && isValidId(reviewId);
+      }
+
+      match /review_upvotes/{reviewId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(reviewId);
+        allow list: if isOwner(userId) && isValidId(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(userId) &&
+                         isValidId(reviewId) &&
+                         incoming().keys().hasAll(['userId', 'reviewId', 'createdAt']) &&
+                         incoming().keys().hasOnly(['userId', 'reviewId', 'createdAt']) &&
+                         incoming().userId == userId &&
+                         incoming().reviewId == reviewId &&
+                         incoming().createdAt is timestamp &&
+                         incoming().createdAt <= request.time &&
+                         existsAfter(/databases/$(database)/documents/community_reviews/$(reviewId)/upvotes/$(userId));
+
+        allow update: if false;
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(reviewId);
+      }
+    }
+
+    match /community_reviews/{reviewId} {
+      allow get: if isSignedIn() && isValidId(reviewId);
+      allow list: if isSignedIn();
+
+      allow create: if isSignedIn() &&
+                       isValidId(reviewId) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll(['userId', 'reviewerName', 'pillar', 'currentIssue', 'proposedImprovement', 'expectedBenefit', 'status', 'updateVersion', 'upvoteCount', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'reviewerName', 'pillar', 'currentIssue', 'proposedImprovement', 'expectedBenefit', 'imageBase64', 'status', 'updateVersion', 'upvoteCount', 'createdAt', 'updatedAt']) &&
+                       incoming().status == 'submitted' &&
+                       incoming().updateVersion == '' &&
+                       incoming().upvoteCount == 0 &&
+                       isValidCommunityReview(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(reviewId) &&
+                       isValidCommunityReview(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt && (
+                         (existing().userId == request.auth.uid &&
+                          existing().status == 'submitted' &&
+                          incoming().status == 'implemented' &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updateVersion', 'updatedAt'])) ||
+                         (incoming().upvoteCount == existing().upvoteCount + 1 &&
+                          !exists(/databases/$(database)/documents/community_reviews/$(reviewId)/upvotes/$(request.auth.uid)) &&
+                          existsAfter(/databases/$(database)/documents/community_reviews/$(reviewId)/upvotes/$(request.auth.uid)) &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['upvoteCount', 'updatedAt'])) ||
+                         (incoming().upvoteCount == existing().upvoteCount - 1 &&
+                          incoming().upvoteCount >= 0 &&
+                          exists(/databases/$(database)/documents/community_reviews/$(reviewId)/upvotes/$(request.auth.uid)) &&
+                          !existsAfter(/databases/$(database)/documents/community_reviews/$(reviewId)/upvotes/$(request.auth.uid)) &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['upvoteCount', 'updatedAt']))
+                       );
+
+      allow delete: if isSignedIn() && isValidId(reviewId) && existing().userId == request.auth.uid;
+
+      match /upvotes/{voterId} {
+        allow get: if isOwner(voterId) && isValidId(reviewId) && isValidId(voterId);
+        allow list: if isOwner(voterId) && isValidId(reviewId);
+
+        allow create: if isOwner(voterId) &&
+                         isValidId(reviewId) &&
+                         isValidId(voterId) &&
+                         incoming().keys().hasAll(['userId', 'createdAt']) &&
+                         incoming().keys().hasOnly(['userId', 'createdAt']) &&
+                         incoming().userId == request.auth.uid &&
+                         incoming().createdAt is timestamp &&
+                         incoming().createdAt <= request.time &&
+                         getAfter(/databases/$(database)/documents/community_reviews/$(reviewId)).data.upvoteCount ==
+                         get(/databases/$(database)/documents/community_reviews/$(reviewId)).data.upvoteCount + 1;
+
+        allow update: if false;
+
+        allow delete: if isOwner(voterId) &&
+                         isValidId(reviewId) &&
+                         isValidId(voterId) &&
+                         (
+                           !exists(/databases/$(database)/documents/community_reviews/$(reviewId)) ||
+                           !existsAfter(/databases/$(database)/documents/community_reviews/$(reviewId)) ||
+                           getAfter(/databases/$(database)/documents/community_reviews/$(reviewId)).data.upvoteCount ==
+                           get(/databases/$(database)/documents/community_reviews/$(reviewId)).data.upvoteCount - 1
+                         );
       }
     }
   }

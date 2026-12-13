@@ -28,9 +28,12 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.RateReview
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.ThumbUp
 import androidx.compose.material.icons.filled.ZoomIn
+import androidx.compose.material.icons.outlined.ThumbUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -56,13 +59,14 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.example.data.remote.KaizenReview
 import com.example.ui.model.StudioText
 import com.example.ui.theme.MonoMetricStyle
 import com.example.ui.util.ReviewImageHelper
 import com.example.ui.util.formatTimestamp
 import com.example.ui.viewmodel.DashboardUiState
 import com.example.ui.viewmodel.KaizenListUiState
+import com.example.ui.viewmodel.ReviewBoardFilter
+import com.example.ui.viewmodel.ReviewBoardItem
 
 private val KAIZEN_PILLAR_KEYS = listOf(
     "ui_ux",
@@ -345,13 +349,47 @@ fun KaizenSubmitDialog(
     )
 }
 
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun ReviewFilterChipsRow(
+    selectedFilter: ReviewBoardFilter,
+    text: StudioText,
+    onSelectFilter: (ReviewBoardFilter) -> Unit
+) {
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        FilterChip(
+            selected = selectedFilter == ReviewBoardFilter.TOP_VOTED,
+            onClick = { onSelectFilter(ReviewBoardFilter.TOP_VOTED) },
+            label = { Text(text.reviewFilterTopVoted) },
+            modifier = Modifier.testTag("review_filter_top")
+        )
+        FilterChip(
+            selected = selectedFilter == ReviewBoardFilter.NEWEST,
+            onClick = { onSelectFilter(ReviewBoardFilter.NEWEST) },
+            label = { Text(text.reviewFilterNewest) },
+            modifier = Modifier.testTag("review_filter_newest")
+        )
+        FilterChip(
+            selected = selectedFilter == ReviewBoardFilter.MY_REVIEWS,
+            onClick = { onSelectFilter(ReviewBoardFilter.MY_REVIEWS) },
+            label = { Text(text.reviewFilterMine) },
+            modifier = Modifier.testTag("review_filter_mine")
+        )
+    }
+}
+
 @Composable
 fun KaizenContributorsDialog(
     state: DashboardUiState,
     text: StudioText,
+    onSelectFilter: (ReviewBoardFilter) -> Unit,
+    onToggleUpvote: (ReviewBoardItem) -> Unit,
     onOpenSubmitForm: () -> Unit,
-    onMarkShipped: (KaizenReview) -> Unit,
-    onDeleteReview: (String) -> Unit,
+    onMarkShipped: (ReviewBoardItem) -> Unit,
+    onDeleteReview: (ReviewBoardItem) -> Unit,
     onDismiss: () -> Unit
 ) {
     AlertDialog(
@@ -368,10 +406,16 @@ fun KaizenContributorsDialog(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 420.dp)
+                    .heightIn(max = 440.dp)
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+                ReviewFilterChipsRow(
+                    selectedFilter = state.reviewFilter,
+                    text = text,
+                    onSelectFilter = onSelectFilter
+                )
+
                 when (val kaizenState = state.kaizenState) {
                     is KaizenListUiState.Loading -> {
                         Row(
@@ -401,17 +445,23 @@ fun KaizenContributorsDialog(
                     is KaizenListUiState.Success -> {
                         if (kaizenState.reviews.isEmpty()) {
                             Text(
-                                text = text.kaizenEmptyDesc,
+                                text = if (state.reviewFilter == ReviewBoardFilter.MY_REVIEWS) {
+                                    text.reviewEmptyFilterMine
+                                } else {
+                                    text.kaizenEmptyDesc
+                                },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         } else {
                             kaizenState.reviews.forEachIndexed { idx, item ->
                                 KaizenReviewItemCard(
-                                    review = item,
+                                    item = item,
                                     text = text,
+                                    isUpvoting = state.upvotingReviewId == item.review.id,
+                                    onToggleUpvote = { onToggleUpvote(item) },
                                     onMarkShipped = { onMarkShipped(item) },
-                                    onDelete = { onDeleteReview(item.id) }
+                                    onDelete = { onDeleteReview(item) }
                                 )
                                 if (idx < kaizenState.reviews.lastIndex) {
                                     HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
@@ -443,13 +493,17 @@ fun KaizenContributorsDialog(
     )
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun KaizenReviewItemCard(
-    review: KaizenReview,
+    item: ReviewBoardItem,
     text: StudioText,
+    isUpvoting: Boolean,
+    onToggleUpvote: () -> Unit,
     onMarkShipped: () -> Unit,
     onDelete: () -> Unit
 ) {
+    val review = item.review
     val context = LocalContext.current
     val isShipped = review.status == "implemented"
     val reviewImageBitmap = remember(review.imageBase64) {
@@ -523,11 +577,23 @@ fun KaizenReviewItemCard(
                 }
             }
 
-            Text(
-                text = text.kaizenPillarLabelFor(review.pillar),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.secondary
-            )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = text.kaizenPillarLabelFor(review.pillar),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.secondary
+                )
+                if (item.isSharedCommunity) {
+                    Text(
+                        text = "• ${text.reviewCommunityBadge}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.tertiary
+                    )
+                }
+            }
 
             Text(
                 text = review.proposedImprovement,
@@ -605,10 +671,43 @@ fun KaizenReviewItemCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
 
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalArrangement = Arrangement.Center
                 ) {
+                    if (item.isSharedCommunity && review.id.isNotBlank()) {
+                        OutlinedButton(
+                            onClick = onToggleUpvote,
+                            enabled = !isUpvoting,
+                            colors = if (item.isUpvotedByMe) {
+                                ButtonDefaults.outlinedButtonColors(
+                                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
+                            } else {
+                                ButtonDefaults.outlinedButtonColors()
+                            },
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("upvote_review_${review.id}")
+                        ) {
+                            if (isUpvoting) {
+                                CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
+                            } else {
+                                Icon(
+                                    imageVector = if (item.isUpvotedByMe) Icons.Filled.ThumbUp else Icons.Outlined.ThumbUp,
+                                    contentDescription = text.reviewUpvoteDesc,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = review.upvoteCount.toString(),
+                                style = MonoMetricStyle
+                            )
+                        }
+                    }
+
                     IconButton(
                         onClick = { ReviewImageHelper.shareReview(context, review, text) },
                         modifier = Modifier.testTag("share_review_${review.id}")
@@ -619,7 +718,7 @@ fun KaizenReviewItemCard(
                             tint = MaterialTheme.colorScheme.primary
                         )
                     }
-                    if (!isShipped && review.id.isNotBlank()) {
+                    if (item.isOwnReview && !isShipped && review.id.isNotBlank()) {
                         OutlinedButton(
                             onClick = onMarkShipped,
                             modifier = Modifier
@@ -629,7 +728,7 @@ fun KaizenReviewItemCard(
                             Text(text.kaizenMarkShippedBtn)
                         }
                     }
-                    if (review.id.isNotBlank()) {
+                    if (item.isOwnReview && review.id.isNotBlank()) {
                         IconButton(
                             onClick = onDelete,
                             modifier = Modifier.testTag("delete_kaizen_${review.id}")
@@ -689,11 +788,12 @@ fun KaizenReviewItemCard(
 
 @Composable
 fun KaizenShipUpdateDialog(
-    review: KaizenReview,
+    item: ReviewBoardItem,
     text: StudioText,
     onConfirm: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val review = item.review
     var versionText by remember(review.id) { mutableStateOf("v2.1") }
     AlertDialog(
         onDismissRequest = onDismiss,

@@ -2,6 +2,8 @@ package com.example.ui.components
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -16,6 +18,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -40,6 +43,7 @@ import com.example.data.local.MetadataTemplateEntity
 import com.example.ui.model.StudioText
 import com.example.ui.theme.MonoMetricStyle
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun MetadataTemplatesDialog(
     templates: List<MetadataTemplateEntity>,
@@ -50,6 +54,37 @@ fun MetadataTemplatesDialog(
     onDismiss: () -> Unit
 ) {
     var templateName by remember { mutableStateOf("") }
+    val starterPresets = remember(text.lang) {
+        listOf(
+            MetadataTemplateEntity(
+                id = "starter_shorts",
+                name = text.templatePresetShortsTitle,
+                titlePrefix = "",
+                descriptionTemplate = "Subscribe for daily Shorts!\n\n#Shorts #Trending #Cast5Studio",
+                tagsCsv = "shorts, viral, trending, youtube shorts",
+                categoryId = "24",
+                isShort = true
+            ),
+            MetadataTemplateEntity(
+                id = "starter_tech",
+                name = text.templatePresetTechTitle,
+                titlePrefix = "",
+                descriptionTemplate = "Full step-by-step guide & timestamps:\n00:00 Intro\n01:00 Walkthrough\n\nLike & Subscribe for more tutorials!",
+                tagsCsv = "tutorial, tech, how to, guide, review",
+                categoryId = "28",
+                isShort = false
+            ),
+            MetadataTemplateEntity(
+                id = "starter_vlog",
+                name = text.templatePresetVlogTitle,
+                titlePrefix = "",
+                descriptionTemplate = "Thanks for watching today's vlog! Share your thoughts in the comments.\n\n#Vlog #DailyVlog",
+                tagsCsv = "vlog, daily vlog, lifestyle, behind the scenes",
+                categoryId = "22",
+                isShort = false
+            )
+        )
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -88,6 +123,27 @@ fun MetadataTemplatesDialog(
 
                 HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
 
+                Text(
+                    text = text.templateQuickPresetsTitle,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    starterPresets.forEach { preset ->
+                        AssistChip(
+                            onClick = {
+                                onApplyTemplate(preset)
+                                onDismiss()
+                            },
+                            label = { Text(preset.name) },
+                            modifier = Modifier.testTag("apply_${preset.id}")
+                        )
+                    }
+                }
+
                 if (templates.isEmpty()) {
                     Text(
                         text = text.noTemplatesYet,
@@ -98,7 +154,7 @@ fun MetadataTemplatesDialog(
                     LazyColumn(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(max = 260.dp),
+                            .heightIn(max = 220.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         items(

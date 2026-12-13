@@ -204,6 +204,56 @@ class UserFirebaseRepository(
         }
     }
 
+    fun observeCommunityReviews(): Flow<List<KaizenReview>> = flow {
+        val uid = requireUserId()
+        val path = "community_reviews"
+        emitAll(
+            db.collection("community_reviews")
+                .orderBy("createdAt", Query.Direction.DESCENDING)
+                .limit(100)
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(
+                        KaizenReview::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    )
+                }
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    val toLog = firestoreError ?: (error as? Exception)
+                    if (toLog != null && auth.currentUser?.uid == uid) {
+                        handleFirestoreError(toLog, OperationType.LIST, path)
+                    }
+                    throw error
+                }
+        )
+    }
+
+    fun observeUserUpvotedReviewIds(userId: String): Flow<Set<String>> = flow {
+        val uid = requireUserId()
+        require(uid == userId) { "Authenticated user mismatch." }
+        val path = "users/$uid/review_upvotes"
+        emitAll(
+            db.collection("users").document(uid).collection("review_upvotes")
+                .snapshots()
+                .map { snapshot -> snapshot.documents.map { it.id }.toSet() }
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    val toLog = firestoreError ?: (error as? Exception)
+                    if (toLog != null && auth.currentUser?.uid == uid) {
+                        handleFirestoreError(toLog, OperationType.LIST, path)
+                    }
+                    throw error
+                }
+        )
+    }
+
     fun observeKaizenReviews(userId: String): Flow<List<KaizenReview>> = flow {
         val uid = requireUserId()
         require(uid == userId) { "Authenticated user mismatch." }
@@ -240,7 +290,7 @@ class UserFirebaseRepository(
         expectedBenefit: String,
         imageBase64: String = ""
     ): Result<Unit> {
-        var path = "users/${auth.currentUser?.uid ?: "unauthenticated"}/kaizen_reviews"
+        var path = "community_reviews"
         return try {
             val uid = requireUserId()
             val cleanName = reviewerName.trim().take(60)
@@ -257,9 +307,7 @@ class UserFirebaseRepository(
             require(cleanImprovement.length >= 5) { "Please enter your review suggestion (min 5 characters)." }
             require(cleanImageBase64.length <= 280_000) { "Attached review image exceeds size limit." }
 
-            val docRef = db.collection("users").document(uid)
-                .collection("kaizen_reviews")
-                .document()
+            val docRef = db.collection("community_reviews").document()
             path = docRef.path
 
             val payload = buildMap<String, Any> {
@@ -274,6 +322,7 @@ class UserFirebaseRepository(
                 }
                 put("status", "submitted")
                 put("updateVersion", "")
+                put("upvoteCount", 0)
                 put("createdAt", FieldValue.serverTimestamp())
                 put("updatedAt", FieldValue.serverTimestamp())
             }
@@ -287,18 +336,87 @@ class UserFirebaseRepository(
         }
     }
 
-    suspend fun markKaizenImplemented(
+    suspend fun toggleCommunityReviewUpvote(
         reviewId: String,
-        updateVersion: String
+        currentlyUpvoted: Boolean
     ): Result<Unit> {
-        var path = "users/${auth.currentUser?.uid ?: "unauthenticated"}/kaizen_reviews/$reviewId"
+        var path = "community_reviews/$reviewId"
         return try {
             val uid = requireUserId()
-            require(reviewId.isNotBlank()) { "Missing Kaizen review ID." }
-            val cleanVersion = updateVersion.trim().ifBlank { "Shipped ✓" }.take(32)
-            val docRef = db.collection("users").document(uid)
-                .collection("kaizen_reviews")
+            require(reviewId.isNotBlank()) { "Missing review ID." }
+            val reviewRef = db.collection("community_reviews").document(reviewId)
+            val upvoteRef = reviewRef.collection("upvotes").document(uid)
+            val userUpvoteRef = db.collection("users").document(uid)
+                .collection("review_upvotes")
                 .document(reviewId)
+            path = reviewRef.path
+
+            val batch = db.batch()
+            if (!currentlyUpvoted) {
+                batch.update(
+                    reviewRef,
+                    mapOf(
+                        "upvoteCount" to FieldValue.increment(1L),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                batch.set(
+                    upvoteRef,
+                    mapOf(
+                        "userId" to uid,
+                        "createdAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                batch.set(
+                    userUpvoteRef,
+                    mapOf(
+                        "userId" to uid,
+                        "reviewId" to reviewId,
+                        "createdAt" to FieldValue.serverTimestamp()
+                    )
+                )
+            } else {
+                batch.update(
+                    reviewRef,
+                    mapOf(
+                        "upvoteCount" to FieldValue.increment(-1L),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                batch.delete(upvoteRef)
+                batch.delete(userUpvoteRef)
+            }
+            batch.commit().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun markKaizenImplemented(
+        reviewId: String,
+        updateVersion: String,
+        isSharedCommunity: Boolean = true
+    ): Result<Unit> {
+        var path = if (isSharedCommunity) {
+            "community_reviews/$reviewId"
+        } else {
+            "users/${auth.currentUser?.uid ?: "unauthenticated"}/kaizen_reviews/$reviewId"
+        }
+        return try {
+            val uid = requireUserId()
+            require(reviewId.isNotBlank()) { "Missing review ID." }
+            val cleanVersion = updateVersion.trim().ifBlank { "Fixed ✓" }.take(32)
+            val docRef = if (isSharedCommunity) {
+                db.collection("community_reviews").document(reviewId)
+            } else {
+                db.collection("users").document(uid)
+                    .collection("kaizen_reviews")
+                    .document(reviewId)
+            }
             path = docRef.path
             docRef.update(
                 mapOf(
@@ -316,14 +434,25 @@ class UserFirebaseRepository(
         }
     }
 
-    suspend fun deleteKaizenReview(reviewId: String): Result<Unit> {
-        var path = "users/${auth.currentUser?.uid ?: "unauthenticated"}/kaizen_reviews/$reviewId"
+    suspend fun deleteKaizenReview(
+        reviewId: String,
+        isSharedCommunity: Boolean = true
+    ): Result<Unit> {
+        var path = if (isSharedCommunity) {
+            "community_reviews/$reviewId"
+        } else {
+            "users/${auth.currentUser?.uid ?: "unauthenticated"}/kaizen_reviews/$reviewId"
+        }
         return try {
             val uid = requireUserId()
-            require(reviewId.isNotBlank()) { "Missing Kaizen review ID." }
-            val docRef = db.collection("users").document(uid)
-                .collection("kaizen_reviews")
-                .document(reviewId)
+            require(reviewId.isNotBlank()) { "Missing review ID." }
+            val docRef = if (isSharedCommunity) {
+                db.collection("community_reviews").document(reviewId)
+            } else {
+                db.collection("users").document(uid)
+                    .collection("kaizen_reviews")
+                    .document(reviewId)
+            }
             path = docRef.path
             docRef.delete().await()
             Result.success(Unit)
@@ -385,7 +514,7 @@ class UserFirebaseRepository(
             withContext(NonCancellable) {
                 // 1. Delete user's subcollections in Firestore strictly under users/{uid}
                 val userDoc = db.collection("users").document(uid)
-                val subcollections = listOf("support_tickets", "ai_reports", "kaizen_reviews")
+                val subcollections = listOf("support_tickets", "ai_reports", "kaizen_reviews", "review_upvotes")
                 for (sub in subcollections) {
                     currentPath = "users/$uid/$sub"
                     val docs = userDoc.collection(sub).get().await()
@@ -394,6 +523,18 @@ class UserFirebaseRepository(
                         docs.documents.forEach { doc -> batch.delete(doc.reference) }
                         batch.commit().await()
                     }
+                }
+
+                // 1b. Delete user's authored community reviews
+                currentPath = "community_reviews"
+                val ownCommunityReviews = db.collection("community_reviews")
+                    .whereEqualTo("userId", uid)
+                    .get()
+                    .await()
+                if (!ownCommunityReviews.isEmpty) {
+                    val batch = db.batch()
+                    ownCommunityReviews.documents.forEach { doc -> batch.delete(doc.reference) }
+                    batch.commit().await()
                 }
 
                 // 2. Delete user's root profile document if present

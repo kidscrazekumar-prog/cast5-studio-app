@@ -292,8 +292,8 @@ data class StudioText(val lang: AppLanguage) {
     val noBroadcastsYet get() = if (hi) "अभी कोई ब्रॉडकास्ट नहीं हुआ है — अपलोड टैब से वीडियो डालें।" else "No broadcasts yet — publish a video from Upload."
     val dashboardNoChannels get() = if (hi) "अपने चैनल का लाइव डेटा देखने के लिए कम से कम 1 YouTube चैनल जोड़ें।" else "Link a YouTube channel to see live stats here."
 
-    val kaizenSectionTitle get() = if (hi) "ऐप रिव्यू और सुझाव" else "App Reviews & Feedback"
-    val kaizenSectionDesc get() = if (hi) "ऐप को बेहतर बनाने के लिए अपना अनुभव टेक्स्ट और फ़ोटो/स्क्रीनशॉट के साथ शेयर करें — हर रिव्यू देने वाले का नाम रिव्यू बोर्ड में जुड़ेगा।" else "Share your review with text and an optional screenshot/image to help improve the app. Every reviewer is credited by name."
+    val kaizenSectionTitle get() = if (hi) "कॉम्यूनिटी ऐप रिव्यू और सुझाव" else "Community App Reviews"
+    val kaizenSectionDesc get() = if (hi) "सभी यूज़र के रिव्यू देखें, ज़रूरी सुझावों को Upvote (👍) करें, और टेक्स्ट व स्क्रीनशॉट के साथ अपना रिव्यू शेयर करें।" else "Browse community reviews, upvote (👍) the best ideas, and share feedback with text or screenshots."
     fun kaizenCreditsButtonLabel(contributorNames: List<String>, shippedCount: Int): String {
         val distinct = contributorNames.map { it.trim() }.filter { it.isNotBlank() }.distinct()
         return when {
@@ -348,6 +348,12 @@ data class StudioText(val lang: AppLanguage) {
     val reviewImagePreviewTitle get() = if (hi) "रिव्यू इमेज" else "Review Image"
     val reviewTapToZoomHint get() = if (hi) "बड़ा देखें" else "Tap to enlarge"
     val reviewImageInvalidError get() = if (hi) "यह इमेज पढ़ी नहीं जा सकी — कृपया दूसरी फ़ोटो चुनें।" else "Could not read this image — please pick another photo."
+    val reviewFilterTopVoted get() = if (hi) "टॉप वोटेड" else "Top Voted"
+    val reviewFilterNewest get() = if (hi) "नए रिव्यू" else "Newest"
+    val reviewFilterMine get() = if (hi) "मेरे रिव्यू" else "My Reviews"
+    val reviewUpvoteDesc get() = if (hi) "रिव्यू को अपवोट करें" else "Upvote review"
+    val reviewEmptyFilterMine get() = if (hi) "आपने अभी कोई रिव्यू नहीं दिया है — ऊपर 'रिव्यू दें' से शुरू करें।" else "You haven't posted a review yet — tap 'Write a Review' above."
+    val reviewCommunityBadge get() = if (hi) "कॉम्यूनिटी" else "Community"
     fun kaizenPillarLabelFor(pillar: String): String = when (pillar) {
         "ui_ux" -> "UI / UX"
         "upload_speed" -> if (hi) "अपलोड स्पीड" else "Upload Speed"
@@ -385,7 +391,11 @@ data class StudioText(val lang: AppLanguage) {
     val saveTemplateBtn get() = if (hi) "टेम्पलेट सेव करें" else "Save Template"
     val templateSavedMsg get() = if (hi) "टेम्पलेट सेव हो गया ✓" else "Template saved ✓"
     val templateAppliedMsg get() = if (hi) "टेम्पलेट लागू हो गया!" else "Template applied!"
-    val noTemplatesYet get() = if (hi) "अभी कोई सेव किया टेम्पलेट नहीं है। ऊपर अपना पहला टेम्पलेट सेव करें।" else "No saved templates yet. Save your current title, description & tags above."
+    val noTemplatesYet get() = if (hi) "अभी कोई सेव किया टेम्पलेट नहीं है। ऊपर अपना पहला टेम्पलेट सेव करें या नीचे स्टार्टर प्रीसेट चुनें।" else "No saved templates yet. Save your current fields above or pick a quick starter preset below."
+    val templateQuickPresetsTitle get() = if (hi) "1-टैप स्टार्टर प्रीसेट" else "Quick Starter Presets"
+    val templatePresetShortsTitle get() = if (hi) "YouTube Shorts" else "YouTube Shorts"
+    val templatePresetTechTitle get() = if (hi) "टेक / ट्यूटोरियल" else "Tech / Tutorial"
+    val templatePresetVlogTitle get() = if (hi) "डेली व्लॉग" else "Daily Vlog"
 
     // Wi-Fi Only, Queue Cancel, Token Health Check, Duplicate Guard & Channel Suffix
     val wifiOnlyTitle get() = if (hi) "केवल Wi-Fi से अपलोड करें" else "Upload on Wi-Fi Only"
