@@ -20,6 +20,7 @@ import com.example.R
 import com.example.auth.YouTubeAuthManager
 import com.example.data.local.AppDatabase
 import com.example.data.local.ChannelEntity
+import com.example.data.local.PlaylistAttachStatus
 import com.example.data.local.ThumbnailUploadStatus
 import com.example.data.local.UploadTaskStatus
 import com.example.data.network.YouTubeApiClient
@@ -50,6 +51,7 @@ class MultiChannelUploadWorker(
         val batchId = inputData.getString(KEY_BATCH_ID) ?: return Result.failure()
         val onlyTaskId = inputData.getString(KEY_ONLY_TASK_ID)
         val thumbnailOnly = inputData.getBoolean(KEY_THUMBNAIL_ONLY, false)
+        val playlistOnly = inputData.getBoolean(KEY_PLAYLIST_ONLY, false)
 
         val batchWithTasks = uploadDao.getBatchWithTasks(batchId) ?: return Result.failure()
         val batch = batchWithTasks.batch
@@ -93,22 +95,32 @@ class MultiChannelUploadWorker(
                 async(Dispatchers.IO) {
                     val channel = channelDao.getChannelBySlot(task.slotIndex)
                     if (channel == null) {
-                        if (!thumbnailOnly) {
-                            uploadDao.updateTaskState(
-                                taskId = task.taskId,
-                                status = UploadTaskStatus.FAILED.name,
-                                progressPercent = 0,
-                                uploadedBytes = 0L,
-                                totalBytes = batch.fileSizeBytes,
-                                uploadedVideoId = null,
-                                errorMessage = "Channel slot ${task.slotIndex} is no longer connected."
-                            )
-                        } else {
-                            uploadDao.updateThumbnailState(
-                                taskId = task.taskId,
-                                thumbnailStatus = ThumbnailUploadStatus.FAILED.name,
-                                errorMessage = "Channel slot ${task.slotIndex} is no longer connected."
-                            )
+                        when {
+                            thumbnailOnly -> {
+                                uploadDao.updateThumbnailState(
+                                    taskId = task.taskId,
+                                    thumbnailStatus = ThumbnailUploadStatus.FAILED.name,
+                                    errorMessage = "Channel slot ${task.slotIndex} is no longer connected."
+                                )
+                            }
+                            playlistOnly -> {
+                                uploadDao.updatePlaylistState(
+                                    taskId = task.taskId,
+                                    playlistStatus = PlaylistAttachStatus.FAILED.name,
+                                    errorMessage = "Channel slot ${task.slotIndex} is no longer connected."
+                                )
+                            }
+                            else -> {
+                                uploadDao.updateTaskState(
+                                    taskId = task.taskId,
+                                    status = UploadTaskStatus.FAILED.name,
+                                    progressPercent = 0,
+                                    uploadedBytes = 0L,
+                                    totalBytes = batch.fileSizeBytes,
+                                    uploadedVideoId = null,
+                                    errorMessage = "Channel slot ${task.slotIndex} is no longer connected."
+                                )
+                            }
                         }
                         return@async
                     }
@@ -146,6 +158,40 @@ class MultiChannelUploadWorker(
                                     thumbnailStatus = ThumbnailUploadStatus.FAILED.name,
                                     errorMessage = "Thumbnail not applied: " +
                                         (err.message ?: "verify YouTube channel")
+                                )
+                            }
+                        )
+                        return@async
+                    }
+
+                    if (playlistOnly) {
+                        val videoId = task.uploadedVideoId
+                        if (videoId.isNullOrBlank() || videoId == "uploaded" || task.targetPlaylistId.isBlank()) {
+                            uploadDao.updatePlaylistState(
+                                taskId = task.taskId,
+                                playlistStatus = PlaylistAttachStatus.FAILED.name,
+                                errorMessage = "Video ID or playlist ID is unavailable."
+                            )
+                            return@async
+                        }
+                        val playlistResult = apiClient.addVideoToPlaylist(
+                            accessToken = activeToken,
+                            playlistId = task.targetPlaylistId,
+                            videoId = videoId
+                        )
+                        playlistResult.fold(
+                            onSuccess = {
+                                uploadDao.updatePlaylistState(
+                                    taskId = task.taskId,
+                                    playlistStatus = PlaylistAttachStatus.APPLIED.name,
+                                    errorMessage = null
+                                )
+                            },
+                            onFailure = { err ->
+                                uploadDao.updatePlaylistState(
+                                    taskId = task.taskId,
+                                    playlistStatus = PlaylistAttachStatus.FAILED.name,
+                                    errorMessage = formatPlaylistFailureWarning(task.targetPlaylistTitle, err)
                                 )
                             }
                         )
@@ -279,6 +325,27 @@ class MultiChannelUploadWorker(
                                         (thumbResult.exceptionOrNull()?.message ?: "verify YouTube channel")
                                 }
                             }
+                            var playlistStatus = PlaylistAttachStatus.NONE.name
+                            var playlistWarning: String? = null
+                            if (videoId != "uploaded" && task.targetPlaylistId.isNotBlank()) {
+                                val playlistResult = apiClient.addVideoToPlaylist(
+                                    accessToken = activeToken,
+                                    playlistId = task.targetPlaylistId,
+                                    videoId = videoId
+                                )
+                                if (playlistResult.isSuccess) {
+                                    playlistStatus = PlaylistAttachStatus.APPLIED.name
+                                } else {
+                                    playlistStatus = PlaylistAttachStatus.FAILED.name
+                                    playlistWarning = formatPlaylistFailureWarning(
+                                        task.targetPlaylistTitle,
+                                        playlistResult.exceptionOrNull()
+                                    )
+                                }
+                            }
+                            val combinedWarning = listOfNotNull(thumbnailWarning, playlistWarning)
+                                .joinToString(" • ")
+                                .ifBlank { null }
                             channelProgress[task.taskId] = 100
                             uploadDao.updateSessionUri(task.taskId, null)
                             uploadDao.updateTaskState(
@@ -288,8 +355,9 @@ class MultiChannelUploadWorker(
                                 uploadedBytes = batch.fileSizeBytes,
                                 totalBytes = batch.fileSizeBytes,
                                 uploadedVideoId = videoId,
-                                errorMessage = thumbnailWarning,
-                                thumbnailStatus = thumbStatus
+                                errorMessage = combinedWarning,
+                                thumbnailStatus = thumbStatus,
+                                playlistStatus = playlistStatus
                             )
                         },
                         onFailure = { err ->
@@ -461,9 +529,20 @@ class MultiChannelUploadWorker(
         }
     }
 
+    private fun formatPlaylistFailureWarning(playlistTitle: String, err: Throwable?): String {
+        val label = playlistTitle.ifBlank { "playlist" }
+        val isScopeIssue = err is YouTubeApiException && (err.httpCode == 401 || err.httpCode == 403)
+        return if (isScopeIssue) {
+            "Playlist \"$label\" not added — tap Re-auth on this channel in Channels tab for playlist permission."
+        } else {
+            "Playlist \"$label\" not added: ${err?.message ?: "retry in Queue"}"
+        }
+    }
+
     companion object {
         const val KEY_BATCH_ID = "key_batch_id"
         const val KEY_ONLY_TASK_ID = "key_only_task_id"
         const val KEY_THUMBNAIL_ONLY = "key_thumbnail_only"
+        const val KEY_PLAYLIST_ONLY = "key_playlist_only"
     }
 }

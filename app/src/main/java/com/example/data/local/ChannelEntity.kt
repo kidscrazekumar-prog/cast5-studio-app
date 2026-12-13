@@ -23,7 +23,9 @@ data class ChannelEntity(
     val lastSyncedAt: Long = tokenAcquiredAt,
     val isEnabledForUpload: Boolean = true,
     val connectionMethod: String = "GOOGLE_OAUTH",
-    val customTagSuffix: String = ""
+    val customTagSuffix: String = "",
+    val defaultPlaylistId: String = "",
+    val defaultPlaylistTitle: String = ""
 ) {
     fun toDomain(): YouTubeChannel = YouTubeChannel(
         slotIndex = slotIndex,
@@ -40,6 +42,8 @@ data class ChannelEntity(
         lastSyncedAt = lastSyncedAt,
         isEnabledForUpload = isEnabledForUpload,
         connectionMethod = connectionMethod,
-        customTagSuffix = customTagSuffix
+        customTagSuffix = customTagSuffix,
+        defaultPlaylistId = defaultPlaylistId,
+        defaultPlaylistTitle = defaultPlaylistTitle
     )
 }

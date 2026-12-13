@@ -498,4 +498,98 @@ data class StudioText(val lang: AppLanguage) {
     val shareFbLinkQueueBtn get() = if (hi) "FB लिंक शेयर" else "Share Link FB"
     val remindFbBatchBtn get() = if (hi) "FB रिमाइंडर" else "FB Remind"
     val fbFileMissingMsg get() = if (hi) "इस अपलोड की स्थानीय वीडियो फ़ाइल हटाई जा चुकी है; आप YouTube लिंक शेयर कर सकते हैं।" else "Local video file was cleaned up; you can still share the YouTube link to Facebook."
+
+    // YouTube Playlist Auto-Select
+    val playlistBtnLabel get() = if (hi) "प्लेलिस्ट" else "Playlist"
+    val playlistNoneLabel get() = if (hi) "कोई नहीं (ऑटो-ऐड बंद)" else "None (Don't add to playlist)"
+    val playlistChipPrefix get() = if (hi) "प्लेलिस्ट" else "Playlist"
+    fun playlistPickerTitle(channelName: String) = if (hi) {
+        "प्लेलिस्ट चुनें • $channelName"
+    } else {
+        "Select Playlist • $channelName"
+    }
+    val playlistPickerSubtitle get() = if (hi) {
+        "अपलोड पूरा होते ही वीडियो अपने-आप चुनी गई प्लेलिस्ट में जुड़ जाएगा।"
+    } else {
+        "Uploaded videos are automatically added to this playlist once upload completes."
+    }
+    val playlistLoadingMsg get() = if (hi) "YouTube से प्लेलिस्ट लोड हो रही हैं..." else "Fetching channel playlists from YouTube..."
+    val playlistEmptyMsg get() = if (hi) {
+        "इस चैनल पर अभी कोई प्लेलिस्ट नहीं मिली। पहले YouTube पर एक प्लेलिस्ट बनाएँ।"
+    } else {
+        "No playlists found on this channel yet. Create a playlist on YouTube first."
+    }
+    val playlistRefreshBtn get() = if (hi) "रीफ़्रेश" else "Refresh"
+    val playlistReauthNotice get() = if (hi) {
+        "नोट: पहले से जुड़े चैनलों पर ऑटो-ऐड के लिए Channels में बस 1 बार 'Re-auth' करें।"
+    } else {
+        "Tip: Previously linked channels need 1x Re-auth in Channels for playlist write permission."
+    }
+    val playlistScopeErrorHint get() = if (hi) {
+        "प्लेलिस्ट अनुमति की कमी (403) — Channels टैब में जाकर इस चैनल पर 'Re-auth' करें।"
+    } else {
+        "Playlist permission missing (403) — tap Re-auth on this channel in Channels."
+    }
+    fun playlistSelectedMsg(title: String) = if (hi) {
+        "ऑटो-प्लेलिस्ट सेट: $title ✓"
+    } else {
+        "Auto-playlist set: $title ✓"
+    }
+    val playlistClearedMsg get() = if (hi) "ऑटो-प्लेलिस्ट हटा दी गई।" else "Auto-playlist cleared."
+    fun playlistAppliedBadge(title: String) = if (hi) "प्लेलिस्ट: $title ✓" else "Playlist: $title ✓"
+    fun playlistFailedBadge(title: String) = if (hi) "प्लेलिस्ट विफल: $title" else "Playlist failed: $title"
+    fun playlistPendingBadge(title: String) = if (hi) "प्लेलिस्ट लक्ष्य: $title" else "Target playlist: $title"
+    val retryPlaylistBtn get() = if (hi) "प्लेलिस्ट जोड़ें" else "Retry Playlist"
+    val playlistRetryingMsg get() = if (hi) "वीडियो को प्लेलिस्ट में फिर से जोड़ा जा रहा है..." else "Retrying playlist insertion..."
+    fun playlistVideoCount(count: Int) = if (hi) "$count वीडियो" else "$count videos"
+
+    // Rich 5-Channel Analytics Tab
+    val tabAnalytics get() = if (hi) "आँकड़े" else "Analytics"
+    val analyticsTitle get() = if (hi) "ब्रॉडकास्ट एनालिटिक्स" else "Broadcast Analytics"
+    val analyticsSubtitle get() = if (hi) "सभी 5 जुड़े YouTube चैनलों की सफलता दर, कुल व्यूज़ और डिलीवरी स्थिति" else "Success rates, total views & delivery status across all 5 channels"
+    val analyticsRefreshBtn get() = if (hi) "सिंक करें" else "Sync Stats"
+    val analyticsFilterAll get() = if (hi) "सभी समय" else "All Time"
+    val analyticsFilter7d get() = if (hi) "7 दिन" else "7 Days"
+    val analyticsFilter30d get() = if (hi) "30 दिन" else "30 Days"
+    val analyticsKpiSuccess get() = if (hi) "सफलता दर" else "Success Rate"
+    val analyticsKpiViews get() = if (hi) "कुल व्यूज़ (5 CH)" else "Total Views"
+    val analyticsKpiDeliveries get() = if (hi) "कुल डिलीवरी" else "Deliveries"
+    val analyticsKpiActiveSlots get() = if (hi) "सक्रिय चैनल" else "Active Channels"
+    fun analyticsTasksSummary(done: Int, total: Int) = if (hi) "$done / $total सफल" else "$done / $total ok"
+    fun analyticsBatchesCount(count: Int) = if (hi) "$count ब्रॉडकास्ट" else "$count broadcasts"
+    val analyticsDonutTitle get() = if (hi) "ब्रॉडकास्ट डिलीवरी स्थिति" else "Broadcast Delivery Status"
+    val analyticsDonutEmpty get() = if (hi) "इस अवधि में अभी कोई अपलोड डिलीवरी नहीं हुई है।" else "No upload deliveries recorded in this timeframe yet."
+    val analyticsPublishedLabel get() = if (hi) "प्रकाशित" else "Published"
+    val analyticsInProgressLabel get() = if (hi) "प्रगति में" else "In Progress"
+    val analyticsFailedLabel get() = if (hi) "विफल" else "Failed"
+    val analyticsCancelledLabel get() = if (hi) "रद्द" else "Cancelled"
+    fun analyticsThumbRate(applied: Int, expected: Int) = if (hi) {
+        "थंबनेल: $applied/$expected"
+    } else {
+        "Thumbnails: $applied/$expected"
+    }
+    fun analyticsPlaylistRate(applied: Int, target: Int) = if (hi) {
+        "प्लेलिस्ट: $applied/$target"
+    } else {
+        "Playlists: $applied/$target"
+    }
+    val analyticsViewsShareTitle get() = if (hi) "5 चैनलों में व्यूज़ वितरण" else "Total Views Across 5 Channels"
+    val analyticsViewsNoChannels get() = if (hi) "लाइव व्यूज़ और सब्सक्राइबर तुलना देखने के लिए अपने YouTube चैनल जोड़ें।" else "Connect YouTube channels to compare live views and audience share."
+    val analyticsTopViewsBadge get() = if (hi) "शीर्ष व्यूज़" else "Top Views"
+    val analyticsTopSuccessBadge get() = if (hi) "शीर्ष सफलता" else "Best Reliability"
+    fun analyticsViewsShareLabel(pct: Int, viewsText: String) = if (hi) {
+        "$viewsText • $pct% हिस्सा"
+    } else {
+        "$viewsText • $pct% share"
+    }
+    val analyticsChannelBreakdownTitle get() = if (hi) "5-चैनल डिलीवरी और सफलता दर" else "5-Channel Success & Delivery Health"
+    val analyticsUnlinkedSlotTitle get() = if (hi) "खाली स्लॉट — अभी जुड़ा नहीं" else "Unlinked Slot"
+    val analyticsHealthActive get() = if (hi) "सक्रिय" else "Active"
+    val analyticsHealthPaused get() = if (hi) "पॉज़्ड" else "Paused"
+    val analyticsHealthUnlinked get() = if (hi) "खाली" else "Empty"
+    val analyticsLastDeliveryPrefix get() = if (hi) "आख़िरी अपलोड" else "Last delivery"
+    val analyticsNoDeliveriesYet get() = if (hi) "अभी कोई अपलोड इतिहास नहीं" else "No deliveries yet"
+    val analyticsMatrixTitle get() = if (hi) "हाल के ब्रॉडकास्ट × 5 चैनल मैट्रिक्स" else "5-Channel Delivery Matrix"
+    val analyticsMatrixDesc get() = if (hi) "हर ब्रॉडकास्ट का स्लॉट 01 से 05 तक डिलीवरी स्टेटस" else "Per-slot delivery outcome across your latest broadcasts"
+    val analyticsMatrixEmpty get() = if (hi) "पहला मल्टी-चैनल अपलोड करने के बाद यहाँ मैट्रिक्स दिखेगा।" else "Queue a multi-channel upload to inspect slot-by-slot delivery."
 }

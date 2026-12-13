@@ -19,6 +19,7 @@ import com.example.data.local.AppLanguage
 import com.example.data.local.ChannelEntity
 import com.example.data.local.ChannelUploadTaskEntity
 import com.example.data.local.MetadataTemplateEntity
+import com.example.data.local.PlaylistAttachStatus
 import com.example.data.local.PreferencesManager
 import com.example.data.local.SavedDraft
 import com.example.data.local.ThumbnailUploadStatus
@@ -26,6 +27,7 @@ import com.example.data.local.UploadBatchEntity
 import com.example.data.local.UploadBatchWithTasks
 import com.example.data.local.UploadTaskStatus
 import com.example.data.model.YouTubeChannel
+import com.example.data.model.YouTubePlaylistItem
 import com.example.util.FacebookShareHelper
 import com.example.util.UploadMetadataBuilder
 import com.example.worker.FacebookReminderWorker
@@ -147,6 +149,13 @@ class StudioRepository(
 
     suspend fun removeChannel(slotIndex: Int) {
         channelRepository.disconnectChannel(slotIndex)
+    }
+
+    suspend fun fetchChannelPlaylists(slotIndex: Int): Result<List<YouTubePlaylistItem>> =
+        channelRepository.fetchChannelPlaylists(slotIndex)
+
+    suspend fun updateDefaultPlaylist(slotIndex: Int, playlistId: String, playlistTitle: String) {
+        channelRepository.updateDefaultPlaylist(slotIndex, playlistId, playlistTitle)
     }
 
     suspend fun inspectVideoUri(uri: Uri): Result<PickedVideoMeta> = withContext(Dispatchers.IO) {
@@ -311,7 +320,10 @@ class StudioRepository(
                     progressPercent = 0,
                     uploadedBytes = 0L,
                     totalBytes = actualSize,
-                    thumbnailStatus = ThumbnailUploadStatus.NONE.name
+                    thumbnailStatus = ThumbnailUploadStatus.NONE.name,
+                    targetPlaylistId = channel.defaultPlaylistId,
+                    targetPlaylistTitle = channel.defaultPlaylistTitle,
+                    playlistStatus = PlaylistAttachStatus.NONE.name
                 )
             }
 
@@ -413,6 +425,28 @@ class StudioRepository(
             batchId = task.batchId,
             onlyTaskId = task.taskId,
             thumbnailOnly = true,
+            wifiOnly = wifiOnly
+        )
+    }
+
+    suspend fun retryPlaylistOnly(taskId: String) = withContext(Dispatchers.IO) {
+        val task = uploadDao.getTaskById(taskId) ?: return@withContext
+        if (task.uploadedVideoId.isNullOrBlank() || task.uploadedVideoId == "uploaded" ||
+            task.targetPlaylistId.isBlank()
+        ) {
+            return@withContext
+        }
+        uploadDao.updatePlaylistState(
+            taskId = task.taskId,
+            playlistStatus = PlaylistAttachStatus.NONE.name,
+            errorMessage = null
+        )
+        val wifiOnly = prefs.wifiOnlyUploadFlow.first()
+        enqueueUploadWorker(
+            batchId = task.batchId,
+            onlyTaskId = task.taskId,
+            thumbnailOnly = false,
+            playlistOnly = true,
             wifiOnly = wifiOnly
         )
     }
@@ -533,6 +567,7 @@ class StudioRepository(
         batchId: String,
         onlyTaskId: String?,
         thumbnailOnly: Boolean,
+        playlistOnly: Boolean = false,
         wifiOnly: Boolean
     ) {
         val constraints = Constraints.Builder()
@@ -543,7 +578,8 @@ class StudioRepository(
             workDataOf(
                 MultiChannelUploadWorker.KEY_BATCH_ID to batchId,
                 MultiChannelUploadWorker.KEY_ONLY_TASK_ID to onlyTaskId,
-                MultiChannelUploadWorker.KEY_THUMBNAIL_ONLY to thumbnailOnly
+                MultiChannelUploadWorker.KEY_THUMBNAIL_ONLY to thumbnailOnly,
+                MultiChannelUploadWorker.KEY_PLAYLIST_ONLY to playlistOnly
             )
         } else {
             workDataOf(MultiChannelUploadWorker.KEY_BATCH_ID to batchId)
@@ -557,6 +593,7 @@ class StudioRepository(
 
         val uniqueName = when {
             onlyTaskId != null && thumbnailOnly -> "thumb_$onlyTaskId"
+            onlyTaskId != null && playlistOnly -> "playlist_$onlyTaskId"
             onlyTaskId != null -> "retry_$onlyTaskId"
             else -> "upload_batch_$batchId"
         }

@@ -18,11 +18,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Analytics
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.ListAlt
 import androidx.compose.material.icons.filled.Tv
+import androidx.compose.material.icons.outlined.Analytics
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.CloudUpload
 import androidx.compose.material.icons.outlined.Dashboard
@@ -77,9 +79,11 @@ import com.example.appContainer
 import com.example.data.local.AppLanguage
 import com.example.ui.components.ChannelConnectSheet
 import com.example.ui.components.PendingAiReportTarget
+import com.example.ui.components.PlaylistPickerDialog
 import com.example.ui.components.ReportContentDialog
 import com.example.ui.model.StudioText
 import com.example.ui.screens.AiCoachScreen
+import com.example.ui.screens.AnalyticsScreen
 import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.ChannelsScreen
 import com.example.ui.screens.DashboardScreen
@@ -89,6 +93,7 @@ import com.example.ui.screens.UploadHubScreen
 import com.example.ui.screens.signOutUser
 import com.example.ui.theme.MonoMetricStyle
 import com.example.ui.viewmodel.AiCoachViewModel
+import com.example.ui.viewmodel.AnalyticsViewModel
 import com.example.ui.viewmodel.ChannelsViewModel
 import com.example.ui.viewmodel.DashboardViewModel
 import com.example.ui.viewmodel.SettingsViewModel
@@ -104,6 +109,7 @@ import kotlinx.coroutines.launch
 
 const val ROUTE_UPLOAD = "upload"
 const val ROUTE_DASHBOARD = "dashboard"
+const val ROUTE_ANALYTICS = "analytics"
 const val ROUTE_CHANNELS = "channels"
 const val ROUTE_QUEUE = "queue"
 const val ROUTE_COACH = "coach"
@@ -316,6 +322,10 @@ private fun Cast5StudioHome(
                                 },
                                 onToggleChannel = studioViewModel::toggleChannelUpload,
                                 onOpenSlotLink = studioViewModel::openConnectSlot,
+                                onOpenPlaylistPicker = studioViewModel::openPlaylistPicker,
+                                onRefreshPlaylists = studioViewModel::refreshPlaylistsForSlot,
+                                onSelectPlaylist = studioViewModel::selectPlaylistForSlot,
+                                onDismissPlaylistPicker = studioViewModel::closePlaylistPicker,
                                 onNavigateToChannels = { navigateTo(ROUTE_CHANNELS) },
                                 onRunPreFlightCheck = studioViewModel::runPreFlightCheck,
                                 onApplyAiSuggestions = studioViewModel::applyAiSuggestions,
@@ -368,6 +378,28 @@ private fun Cast5StudioHome(
                                 onDeleteKaizen = dashboardViewModel::deleteKaizenReview
                             )
                         }
+                        composable(ROUTE_ANALYTICS) {
+                            val analyticsViewModel: AnalyticsViewModel = viewModel(
+                                key = "analytics_$userId",
+                                factory = factory
+                            )
+                            val analyticsState by analyticsViewModel.uiState.collectAsStateWithLifecycle()
+                            LaunchedEffect(analyticsState.snackbarMessage) {
+                                val msg = analyticsState.snackbarMessage
+                                if (!msg.isNullOrBlank()) {
+                                    snackbarHostState.showSnackbar(msg)
+                                    analyticsViewModel.clearSnackbar()
+                                }
+                            }
+                            AnalyticsScreen(
+                                state = analyticsState,
+                                text = text,
+                                onSelectTimeframe = analyticsViewModel::selectTimeframe,
+                                onRefresh = analyticsViewModel::refreshAnalytics,
+                                onNavigateToChannels = { navigateTo(ROUTE_CHANNELS) },
+                                onNavigateToQueue = { navigateTo(ROUTE_QUEUE) }
+                            )
+                        }
                         composable(ROUTE_CHANNELS) {
                             val channelsViewModel: ChannelsViewModel = viewModel(
                                 key = "channels_$userId",
@@ -388,6 +420,7 @@ private fun Cast5StudioHome(
                                 onRefreshMetadata = channelsViewModel::refreshChannelMetadata,
                                 onToggleChannel = channelsViewModel::toggleChannelUpload,
                                 onUpdateCustomSuffix = channelsViewModel::updateCustomTagSuffix,
+                                onOpenPlaylistPicker = channelsViewModel::openPlaylistPicker,
                                 onRemoveChannel = channelsViewModel::disconnectChannel
                             )
                             val channelConnectingSlot = channelsState.connectingSlot
@@ -403,6 +436,16 @@ private fun Cast5StudioHome(
                                     onTokenObtained = channelsViewModel::linkChannelWithToken
                                 )
                             }
+                            if (channelsState.playlistPicker.slotIndex != null) {
+                                PlaylistPickerDialog(
+                                    pickerState = channelsState.playlistPicker,
+                                    text = text,
+                                    onRefresh = channelsViewModel::refreshPlaylistsForSlot,
+                                    onSelectPlaylist = channelsViewModel::selectPlaylistForSlot,
+                                    onOpenReauth = channelsViewModel::openConnectSlot,
+                                    onDismiss = channelsViewModel::closePlaylistPicker
+                                )
+                            }
                         }
                         composable(ROUTE_QUEUE) {
                             val batches by studioViewModel.batchesFlow.collectAsStateWithLifecycle()
@@ -411,6 +454,7 @@ private fun Cast5StudioHome(
                                 text = text,
                                 onRetryTask = studioViewModel::retryTask,
                                 onRetryThumbnail = studioViewModel::retryThumbnailOnly,
+                                onRetryPlaylist = studioViewModel::retryPlaylistOnly,
                                 onCancelTask = studioViewModel::cancelTask,
                                 onCancelBatch = studioViewModel::cancelBatch,
                                 onDeleteBatch = studioViewModel::deleteBatch,
@@ -607,6 +651,12 @@ private fun rememberStudioNavItems(
             unselectedIcon = Icons.Outlined.Dashboard
         ),
         StudioNavItem(
+            route = ROUTE_ANALYTICS,
+            label = text.tabAnalytics,
+            selectedIcon = Icons.Filled.Analytics,
+            unselectedIcon = Icons.Outlined.Analytics
+        ),
+        StudioNavItem(
             route = ROUTE_CHANNELS,
             label = text.tabChannels,
             selectedIcon = Icons.Filled.Tv,
@@ -653,7 +703,9 @@ private fun StudioNavigationBar(
                 label = {
                     Text(
                         text = item.label,
+                        style = MaterialTheme.typography.labelSmall,
                         maxLines = 1,
+                        softWrap = false,
                         overflow = TextOverflow.Ellipsis
                     )
                 },

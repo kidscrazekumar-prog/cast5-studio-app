@@ -21,9 +21,11 @@ import com.example.data.local.UploadBatchEntity
 import com.example.data.local.UploadBatchWithTasks
 import com.example.data.local.UploadTaskStatus
 import com.example.data.model.YouTubeChannel
+import com.example.data.network.YouTubeApiException
 import com.example.data.repository.PickedThumbnailMeta
 import com.example.data.repository.PickedVideoMeta
 import com.example.data.repository.StudioRepository
+import com.example.ui.components.PlaylistPickerUiState
 import com.example.ui.model.StudioText
 import com.example.ui.util.formatScheduledDateTime
 import com.example.util.NetworkErrorHelper
@@ -82,7 +84,8 @@ data class StudioUiState(
     val isSubmittingReport: Boolean = false,
     val reportErrorMessage: String? = null,
     val snackbarMessage: String? = null,
-    val preFlightState: PreFlightUiState = PreFlightUiState.Idle
+    val preFlightState: PreFlightUiState = PreFlightUiState.Idle,
+    val playlistPicker: PlaylistPickerUiState = PlaylistPickerUiState()
 )
 
 private data class FormDraftState(
@@ -110,7 +113,8 @@ private data class FormDraftState(
     val isSubmittingReport: Boolean = false,
     val reportErrorMessage: String? = null,
     val snackbarMessage: String? = null,
-    val preFlightState: PreFlightUiState = PreFlightUiState.Idle
+    val preFlightState: PreFlightUiState = PreFlightUiState.Idle,
+    val playlistPicker: PlaylistPickerUiState = PlaylistPickerUiState()
 )
 
 @OptIn(FlowPreview::class)
@@ -199,7 +203,8 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             isSubmittingReport = draft.isSubmittingReport,
             reportErrorMessage = draft.reportErrorMessage,
             snackbarMessage = draft.snackbarMessage,
-            preFlightState = draft.preFlightState
+            preFlightState = draft.preFlightState,
+            playlistPicker = draft.playlistPicker
         )
     }.stateIn(
         scope = viewModelScope,
@@ -737,6 +742,14 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun retryPlaylistOnly(taskId: String) {
+        val text = StudioText(uiState.value.language)
+        viewModelScope.launch {
+            repository.retryPlaylistOnly(taskId)
+            showMessage(text.playlistRetryingMsg)
+        }
+    }
+
     fun cancelTask(taskId: String) {
         val text = StudioText(uiState.value.language)
         viewModelScope.launch {
@@ -851,6 +864,98 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch {
             repository.setChannelEnabled(slotIndex, enabled)
         }
+    }
+
+    fun openPlaylistPicker(slotIndex: Int) {
+        val channel = uiState.value.channels.firstOrNull { it.slotIndex == slotIndex } ?: return
+        draftState.update {
+            it.copy(
+                playlistPicker = PlaylistPickerUiState(
+                    slotIndex = slotIndex,
+                    channelTitle = channel.channelTitle,
+                    selectedPlaylistId = channel.defaultPlaylistId,
+                    isLoading = true,
+                    playlists = emptyList(),
+                    errorMessage = null
+                )
+            )
+        }
+        refreshPlaylistsForSlot(slotIndex)
+    }
+
+    fun refreshPlaylistsForSlot(slotIndex: Int) {
+        val lang = uiState.value.language
+        val text = StudioText(lang)
+        if (!NetworkErrorHelper.isInternetAvailable(getApplication())) {
+            draftState.update { current ->
+                current.copy(
+                    playlistPicker = current.playlistPicker.copy(
+                        isLoading = false,
+                        errorMessage = NetworkErrorHelper.offlineMessage(lang)
+                    )
+                )
+            }
+            return
+        }
+        viewModelScope.launch {
+            draftState.update { current ->
+                current.copy(
+                    playlistPicker = current.playlistPicker.copy(
+                        isLoading = true,
+                        errorMessage = null
+                    )
+                )
+            }
+            repository.fetchChannelPlaylists(slotIndex).fold(
+                onSuccess = { playlists ->
+                    draftState.update { current ->
+                        current.copy(
+                            playlistPicker = current.playlistPicker.copy(
+                                isLoading = false,
+                                playlists = playlists,
+                                errorMessage = null
+                            )
+                        )
+                    }
+                },
+                onFailure = { err ->
+                    val friendly = if (err is YouTubeApiException && err.httpCode == 403) {
+                        text.playlistScopeErrorHint
+                    } else {
+                        NetworkErrorHelper.toFriendlyErrorMessage(err, lang)
+                    }
+                    draftState.update { current ->
+                        current.copy(
+                            playlistPicker = current.playlistPicker.copy(
+                                isLoading = false,
+                                errorMessage = friendly
+                            )
+                        )
+                    }
+                }
+            )
+        }
+    }
+
+    fun selectPlaylistForSlot(slotIndex: Int, playlistId: String, playlistTitle: String) {
+        val text = StudioText(uiState.value.language)
+        viewModelScope.launch {
+            repository.updateDefaultPlaylist(slotIndex, playlistId, playlistTitle)
+            draftState.update { current ->
+                current.copy(
+                    playlistPicker = PlaylistPickerUiState(),
+                    snackbarMessage = if (playlistId.isBlank()) {
+                        text.playlistClearedMsg
+                    } else {
+                        text.playlistSelectedMsg(playlistTitle)
+                    }
+                )
+            }
+        }
+    }
+
+    fun closePlaylistPicker() {
+        draftState.update { it.copy(playlistPicker = PlaylistPickerUiState()) }
     }
 
     fun openConnectSlot(slotIndex: Int) {

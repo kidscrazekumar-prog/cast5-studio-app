@@ -8,7 +8,9 @@ import com.example.appContainer
 import com.example.data.local.AppLanguage
 import com.example.data.local.PreferencesManager
 import com.example.data.model.YouTubeChannel
+import com.example.data.network.YouTubeApiException
 import com.example.data.repository.ChannelRepository
+import com.example.ui.components.PlaylistPickerUiState
 import com.example.ui.model.StudioText
 import com.example.util.NetworkErrorHelper
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -27,7 +29,8 @@ data class ChannelsUiState(
     val isVerifyingConnection: Boolean = false,
     val refreshingSlot: Int? = null,
     val connectError: String? = null,
-    val statusMessage: String? = null
+    val statusMessage: String? = null,
+    val playlistPicker: PlaylistPickerUiState = PlaylistPickerUiState()
 ) {
     val activeUploadCount: Int get() = channels.count { it.isEnabledForUpload }
 }
@@ -37,7 +40,8 @@ private data class ChannelsInteractionState(
     val isVerifyingConnection: Boolean = false,
     val refreshingSlot: Int? = null,
     val connectError: String? = null,
-    val statusMessage: String? = null
+    val statusMessage: String? = null,
+    val playlistPicker: PlaylistPickerUiState = PlaylistPickerUiState()
 )
 
 class ChannelsViewModel @JvmOverloads constructor(
@@ -60,7 +64,8 @@ class ChannelsViewModel @JvmOverloads constructor(
             isVerifyingConnection = interaction.isVerifyingConnection,
             refreshingSlot = interaction.refreshingSlot,
             connectError = interaction.connectError,
-            statusMessage = interaction.statusMessage
+            statusMessage = interaction.statusMessage,
+            playlistPicker = interaction.playlistPicker
         )
     }.stateIn(
         scope = viewModelScope,
@@ -200,6 +205,98 @@ class ChannelsViewModel @JvmOverloads constructor(
         viewModelScope.launch {
             channelRepository.disconnectChannel(slotIndex)
         }
+    }
+
+    fun openPlaylistPicker(slotIndex: Int) {
+        val channel = uiState.value.channels.firstOrNull { it.slotIndex == slotIndex } ?: return
+        interactionState.update {
+            it.copy(
+                playlistPicker = PlaylistPickerUiState(
+                    slotIndex = slotIndex,
+                    channelTitle = channel.title,
+                    selectedPlaylistId = channel.defaultPlaylistId,
+                    isLoading = true,
+                    playlists = emptyList(),
+                    errorMessage = null
+                )
+            )
+        }
+        refreshPlaylistsForSlot(slotIndex)
+    }
+
+    fun refreshPlaylistsForSlot(slotIndex: Int) {
+        val lang = uiState.value.language
+        val text = StudioText(lang)
+        if (!NetworkErrorHelper.isInternetAvailable(getApplication())) {
+            interactionState.update { current ->
+                current.copy(
+                    playlistPicker = current.playlistPicker.copy(
+                        isLoading = false,
+                        errorMessage = NetworkErrorHelper.offlineMessage(lang)
+                    )
+                )
+            }
+            return
+        }
+        viewModelScope.launch {
+            interactionState.update { current ->
+                current.copy(
+                    playlistPicker = current.playlistPicker.copy(
+                        isLoading = true,
+                        errorMessage = null
+                    )
+                )
+            }
+            channelRepository.fetchChannelPlaylists(slotIndex).fold(
+                onSuccess = { playlists ->
+                    interactionState.update { current ->
+                        current.copy(
+                            playlistPicker = current.playlistPicker.copy(
+                                isLoading = false,
+                                playlists = playlists,
+                                errorMessage = null
+                            )
+                        )
+                    }
+                },
+                onFailure = { err ->
+                    val friendly = if (err is YouTubeApiException && err.httpCode == 403) {
+                        text.playlistScopeErrorHint
+                    } else {
+                        NetworkErrorHelper.toFriendlyErrorMessage(err, lang)
+                    }
+                    interactionState.update { current ->
+                        current.copy(
+                            playlistPicker = current.playlistPicker.copy(
+                                isLoading = false,
+                                errorMessage = friendly
+                            )
+                        )
+                    }
+                }
+            )
+        }
+    }
+
+    fun selectPlaylistForSlot(slotIndex: Int, playlistId: String, playlistTitle: String) {
+        val text = StudioText(uiState.value.language)
+        viewModelScope.launch {
+            channelRepository.updateDefaultPlaylist(slotIndex, playlistId, playlistTitle)
+            interactionState.update { current ->
+                current.copy(
+                    playlistPicker = PlaylistPickerUiState(),
+                    statusMessage = if (playlistId.isBlank()) {
+                        text.playlistClearedMsg
+                    } else {
+                        text.playlistSelectedMsg(playlistTitle)
+                    }
+                )
+            }
+        }
+    }
+
+    fun closePlaylistPicker() {
+        interactionState.update { it.copy(playlistPicker = PlaylistPickerUiState()) }
     }
 
     fun clearStatusMessage() {

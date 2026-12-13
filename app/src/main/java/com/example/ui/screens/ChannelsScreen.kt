@@ -18,6 +18,8 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
+import androidx.compose.material.icons.automirrored.filled.PlaylistAddCheck
 import androidx.compose.material.icons.filled.AddLink
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.PlayArrow
@@ -69,6 +71,7 @@ fun ChannelsScreen(
     onRefreshMetadata: (Int) -> Unit,
     onToggleChannel: (Int, Boolean) -> Unit,
     onUpdateCustomSuffix: (Int, String) -> Unit,
+    onOpenPlaylistPicker: (Int) -> Unit = {},
     onRemoveChannel: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -154,6 +157,7 @@ fun ChannelsScreen(
                     onRefresh = { onRefreshMetadata(slot) },
                     onToggle = { enabled -> onToggleChannel(slot, enabled) },
                     onEditSuffix = { if (channel != null) editingSuffixChannel = channel },
+                    onPickPlaylist = { onOpenPlaylistPicker(slot) },
                     onRemove = { onRemoveChannel(slot) }
                 )
             }
@@ -217,6 +221,7 @@ private fun ChannelSlotCard(
     onRefresh: () -> Unit,
     onToggle: (Boolean) -> Unit,
     onEditSuffix: () -> Unit,
+    onPickPlaylist: () -> Unit,
     onRemove: () -> Unit
 ) {
     Card(
@@ -373,6 +378,60 @@ private fun ChannelSlotCard(
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
+                    }
+                }
+
+                val hasPlaylist = channel.defaultPlaylistId.isNotBlank() &&
+                    channel.defaultPlaylistTitle.isNotBlank()
+                Surface(
+                    onClick = onPickPlaylist,
+                    shape = MaterialTheme.shapes.small,
+                    color = if (hasPlaylist) {
+                        MaterialTheme.colorScheme.tertiary.copy(alpha = 0.14f)
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainerHigh
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("channel_playlist_button_$slotIndex")
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (hasPlaylist) {
+                                Icons.AutoMirrored.Filled.PlaylistAddCheck
+                            } else {
+                                Icons.AutoMirrored.Filled.PlaylistAdd
+                            },
+                            contentDescription = text.playlistBtnLabel,
+                            tint = if (hasPlaylist) MaterialTheme.colorScheme.tertiary
+                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = if (hasPlaylist) {
+                                "${text.playlistChipPrefix}: ${channel.defaultPlaylistTitle}"
+                            } else {
+                                "${text.playlistChipPrefix}: ${text.playlistNoneLabel}"
+                            },
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (hasPlaylist) MaterialTheme.colorScheme.tertiary
+                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Text(
+                            text = text.changeThumbnailBtn,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
                     }
                 }
 

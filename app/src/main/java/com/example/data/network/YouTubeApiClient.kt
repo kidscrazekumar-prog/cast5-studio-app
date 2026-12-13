@@ -1,5 +1,6 @@
 package com.example.data.network
 
+import com.example.data.model.YouTubePlaylistItem
 import com.example.util.UploadMetadataBuilder
 import com.squareup.moshi.Moshi
 import kotlinx.coroutines.Dispatchers
@@ -29,6 +30,8 @@ class YouTubeApiClient(
     }
 
     private val channelsAdapter = moshi.adapter(YouTubeChannelsResponse::class.java)
+    private val playlistsAdapter = moshi.adapter(YouTubePlaylistsResponse::class.java)
+    private val playlistItemInsertAdapter = moshi.adapter(PlaylistItemInsertRequest::class.java)
     private val insertRequestAdapter = moshi.adapter(VideoInsertRequest::class.java)
     private val uploadResponseAdapter = moshi.adapter(YouTubeVideoUploadResponse::class.java)
     private val errorAdapter = moshi.adapter(GoogleApiErrorEnvelope::class.java)
@@ -274,6 +277,88 @@ class YouTubeApiClient(
                 .url("https://www.googleapis.com/upload/youtube/v3/thumbnails/set?videoId=$videoId&uploadType=media")
                 .header("Authorization", "Bearer $accessToken")
                 .post(thumbnailFile.asRequestBody(mime.toMediaType()))
+                .build()
+
+            client.newCall(request).execute().use { response ->
+                val bodyStr = response.body?.string().orEmpty()
+                if (!response.isSuccessful) {
+                    throw YouTubeApiException(
+                        response.code,
+                        parseGoogleError(response.code, bodyStr)
+                    )
+                }
+            }
+        }
+    }
+
+    suspend fun fetchMyPlaylists(accessToken: String): Result<List<YouTubePlaylistItem>> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val request = Request.Builder()
+                    .url("https://www.googleapis.com/youtube/v3/playlists?part=snippet,contentDetails,status&mine=true&maxResults=50")
+                    .header("Authorization", "Bearer $accessToken")
+                    .get()
+                    .build()
+
+                client.newCall(request).execute().use { response ->
+                    val bodyStr = response.body?.string().orEmpty()
+                    if (!response.isSuccessful) {
+                        throw YouTubeApiException(
+                            response.code,
+                            parseGoogleError(response.code, bodyStr)
+                        )
+                    }
+                    parsePlaylistsJson(bodyStr)
+                }
+            }
+        }
+
+    fun parsePlaylistsJson(bodyStr: String): List<YouTubePlaylistItem> {
+        val parsed = playlistsAdapter.fromJson(bodyStr)
+            ?: throw YouTubeApiException(500, "Empty response from YouTube Playlists API")
+        return parsed.items.orEmpty()
+            .filter { it.id.isNotBlank() }
+            .map { item ->
+                val snippet = item.snippet
+                val thumb = snippet?.thumbnails?.medium?.url
+                    ?: snippet?.thumbnails?.default?.url
+                    ?: snippet?.thumbnails?.high?.url
+                    ?: ""
+                YouTubePlaylistItem(
+                    id = item.id,
+                    title = snippet?.title?.takeIf { it.isNotBlank() } ?: "Untitled Playlist",
+                    itemCount = item.contentDetails?.itemCount ?: 0,
+                    privacyStatus = item.status?.privacyStatus ?: "public",
+                    thumbnailUrl = thumb
+                )
+            }
+    }
+
+    suspend fun addVideoToPlaylist(
+        accessToken: String,
+        playlistId: String,
+        videoId: String
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val cleanPlaylistId = playlistId.trim()
+            val cleanVideoId = videoId.trim()
+            require(cleanPlaylistId.isNotBlank() && cleanVideoId.isNotBlank()) {
+                "Playlist ID and Video ID are required."
+            }
+            val payload = PlaylistItemInsertRequest(
+                snippet = PlaylistItemSnippetPayload(
+                    playlistId = cleanPlaylistId,
+                    resourceId = PlaylistResourceIdPayload(
+                        kind = "youtube#video",
+                        videoId = cleanVideoId
+                    )
+                )
+            )
+            val jsonBody = playlistItemInsertAdapter.toJson(payload)
+            val request = Request.Builder()
+                .url("https://www.googleapis.com/youtube/v3/playlistItems?part=snippet")
+                .header("Authorization", "Bearer $accessToken")
+                .post(jsonBody.toRequestBody("application/json; charset=UTF-8".toMediaType()))
                 .build()
 
             client.newCall(request).execute().use { response ->

@@ -80,6 +80,53 @@ data class GoogleApiErrorBody(
     val status: String? = null
 )
 
+@JsonClass(generateAdapter = true)
+data class YouTubePlaylistsResponse(
+    val items: List<YouTubePlaylistApiItem>? = null
+)
+
+@JsonClass(generateAdapter = true)
+data class YouTubePlaylistApiItem(
+    val id: String,
+    val snippet: YouTubePlaylistSnippet? = null,
+    val contentDetails: YouTubePlaylistContentDetails? = null,
+    val status: YouTubePlaylistStatus? = null
+)
+
+@JsonClass(generateAdapter = true)
+data class YouTubePlaylistSnippet(
+    val title: String? = null,
+    val description: String? = null,
+    val thumbnails: YouTubeThumbnails? = null
+)
+
+@JsonClass(generateAdapter = true)
+data class YouTubePlaylistContentDetails(
+    val itemCount: Int? = null
+)
+
+@JsonClass(generateAdapter = true)
+data class YouTubePlaylistStatus(
+    val privacyStatus: String? = null
+)
+
+@JsonClass(generateAdapter = true)
+data class PlaylistItemInsertRequest(
+    val snippet: PlaylistItemSnippetPayload
+)
+
+@JsonClass(generateAdapter = true)
+data class PlaylistItemSnippetPayload(
+    val playlistId: String,
+    val resourceId: PlaylistResourceIdPayload
+)
+
+@JsonClass(generateAdapter = true)
+data class PlaylistResourceIdPayload(
+    val kind: String = "youtube#video",
+    val videoId: String
+)
+
 data class YouTubeChannelProfile(
     val channelId: String,
     val title: String,

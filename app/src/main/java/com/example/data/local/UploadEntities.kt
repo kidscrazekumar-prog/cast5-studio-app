@@ -23,6 +23,12 @@ enum class ThumbnailUploadStatus {
     FAILED
 }
 
+enum class PlaylistAttachStatus {
+    NONE,
+    APPLIED,
+    FAILED
+}
+
 @Immutable
 @Entity(tableName = "upload_batches")
 data class UploadBatchEntity(
@@ -72,6 +78,9 @@ data class ChannelUploadTaskEntity(
     val errorMessage: String? = null,
     val thumbnailStatus: String = ThumbnailUploadStatus.NONE.name,
     val resumableSessionUri: String? = null,
+    val targetPlaylistId: String = "",
+    val targetPlaylistTitle: String = "",
+    val playlistStatus: String = PlaylistAttachStatus.NONE.name,
     val updatedAt: Long = System.currentTimeMillis()
 )
 

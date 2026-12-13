@@ -14,10 +14,15 @@ import kotlin.coroutines.resumeWithException
 
 object YouTubeAuthManager {
 
-    val YOUTUBE_SCOPES = listOf(
-        Scope("https://www.googleapis.com/auth/youtube.upload"),
-        Scope("https://www.googleapis.com/auth/youtube.readonly")
+    val YOUTUBE_SCOPE_URIS = listOf(
+        "https://www.googleapis.com/auth/youtube.upload",
+        "https://www.googleapis.com/auth/youtube.readonly",
+        "https://www.googleapis.com/auth/youtube.force-ssl"
     )
+
+    val YOUTUBE_SCOPES: List<Scope> by lazy {
+        YOUTUBE_SCOPE_URIS.map { Scope(it) }
+    }
 
     fun createGoogleAccountPickerIntent(): Intent {
         @Suppress("DEPRECATION")

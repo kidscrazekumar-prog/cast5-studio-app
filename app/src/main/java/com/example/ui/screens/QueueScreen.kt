@@ -26,6 +26,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
+import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
+import androidx.compose.material.icons.automirrored.filled.PlaylistAddCheck
 import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
@@ -70,6 +72,7 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.example.data.local.ChannelUploadTaskEntity
+import com.example.data.local.PlaylistAttachStatus
 import com.example.data.local.ThumbnailUploadStatus
 import com.example.data.local.UploadBatchWithTasks
 import com.example.data.local.UploadTaskStatus
@@ -94,6 +97,7 @@ fun QueueScreen(
     text: StudioText,
     onRetryTask: (String) -> Unit,
     onRetryThumbnail: (String) -> Unit,
+    onRetryPlaylist: (String) -> Unit = {},
     onCancelTask: (String) -> Unit,
     onCancelBatch: (String) -> Unit,
     onDeleteBatch: (String) -> Unit,
@@ -119,7 +123,8 @@ fun QueueScreen(
                 QueueFilterMode.FAILED -> item.tasks.any {
                     it.status == UploadTaskStatus.FAILED.name ||
                         it.status == UploadTaskStatus.CANCELLED.name ||
-                        it.thumbnailStatus == ThumbnailUploadStatus.FAILED.name
+                        it.thumbnailStatus == ThumbnailUploadStatus.FAILED.name ||
+                        it.playlistStatus == PlaylistAttachStatus.FAILED.name
                 }
                 QueueFilterMode.SHORTS -> item.batch.isShort
             }
@@ -271,6 +276,7 @@ fun QueueScreen(
                             text = text,
                             onRetryTask = onRetryTask,
                             onRetryThumbnail = onRetryThumbnail,
+                            onRetryPlaylist = onRetryPlaylist,
                             onCancelTask = onCancelTask,
                             onCancelBatch = { onCancelBatch(batchWithTasks.batch.batchId) },
                             onDeleteBatch = { onDeleteBatch(batchWithTasks.batch.batchId) },
@@ -332,6 +338,7 @@ private fun BatchCard(
     text: StudioText,
     onRetryTask: (String) -> Unit,
     onRetryThumbnail: (String) -> Unit,
+    onRetryPlaylist: (String) -> Unit,
     onCancelTask: (String) -> Unit,
     onCancelBatch: () -> Unit,
     onDeleteBatch: () -> Unit,
@@ -499,6 +506,7 @@ private fun BatchCard(
                         text = text,
                         onRetry = { onRetryTask(task.taskId) },
                         onRetryThumbnail = { onRetryThumbnail(task.taskId) },
+                        onRetryPlaylist = { onRetryPlaylist(task.taskId) },
                         onCancel = { onCancelTask(task.taskId) }
                     )
                 }
@@ -590,6 +598,7 @@ private fun ChannelTaskRow(
     text: StudioText,
     onRetry: () -> Unit,
     onRetryThumbnail: () -> Unit,
+    onRetryPlaylist: () -> Unit,
     onCancel: () -> Unit
 ) {
     val context = LocalContext.current
@@ -665,6 +674,10 @@ private fun ChannelTaskRow(
                             task.thumbnailStatus == ThumbnailUploadStatus.FAILED.name &&
                             !videoId.isNullOrBlank() &&
                             videoId != "uploaded"
+                        val canRetryPlaylist = task.targetPlaylistId.isNotBlank() &&
+                            task.playlistStatus == PlaylistAttachStatus.FAILED.name &&
+                            !videoId.isNullOrBlank() &&
+                            videoId != "uploaded"
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -683,6 +696,26 @@ private fun ChannelTaskRow(
                                     Icon(Icons.Outlined.Image, contentDescription = null, modifier = Modifier.size(14.dp))
                                     Spacer(Modifier.width(4.dp))
                                     Text(text.retryThumbnailBtn)
+                                }
+                            }
+                            if (canRetryPlaylist) {
+                                OutlinedButton(
+                                    onClick = onRetryPlaylist,
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                                    colors = ButtonDefaults.outlinedButtonColors(
+                                        contentColor = MaterialTheme.colorScheme.secondary
+                                    ),
+                                    modifier = Modifier
+                                        .height(36.dp)
+                                        .testTag("retry_playlist_${task.taskId}")
+                                ) {
+                                    Icon(
+                                        Icons.AutoMirrored.Filled.PlaylistAdd,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(text.retryPlaylistBtn)
                                 }
                             }
                             if (!videoId.isNullOrBlank() && videoId != "uploaded") {
@@ -767,6 +800,43 @@ private fun ChannelTaskRow(
                     color = MaterialTheme.colorScheme.secondary,
                     trackColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f)
                 )
+            }
+
+            if (task.targetPlaylistTitle.isNotBlank()) {
+                val pStatus = runCatching { PlaylistAttachStatus.valueOf(task.playlistStatus) }
+                    .getOrDefault(PlaylistAttachStatus.NONE)
+                val pText = when (pStatus) {
+                    PlaylistAttachStatus.APPLIED -> text.playlistAppliedBadge(task.targetPlaylistTitle)
+                    PlaylistAttachStatus.FAILED -> text.playlistFailedBadge(task.targetPlaylistTitle)
+                    PlaylistAttachStatus.NONE -> text.playlistPendingBadge(task.targetPlaylistTitle)
+                }
+                val pColor = when (pStatus) {
+                    PlaylistAttachStatus.APPLIED -> MaterialTheme.colorScheme.tertiary
+                    PlaylistAttachStatus.FAILED -> MaterialTheme.colorScheme.secondary
+                    PlaylistAttachStatus.NONE -> MaterialTheme.colorScheme.onSurfaceVariant
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(
+                        imageVector = if (pStatus == PlaylistAttachStatus.APPLIED) {
+                            Icons.AutoMirrored.Filled.PlaylistAddCheck
+                        } else {
+                            Icons.AutoMirrored.Filled.PlaylistAdd
+                        },
+                        contentDescription = null,
+                        tint = pColor,
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Text(
+                        text = pText,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = pColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
 
             if ((statusEnum == UploadTaskStatus.FAILED || statusEnum == UploadTaskStatus.CANCELLED) &&

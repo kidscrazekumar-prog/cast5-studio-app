@@ -31,6 +31,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
+import androidx.compose.material.icons.automirrored.filled.PlaylistAddCheck
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Bookmarks
@@ -115,6 +117,7 @@ import com.example.ai.PreFlightEvaluation
 import com.example.data.local.ChannelEntity
 import com.example.data.local.MetadataTemplateEntity
 import com.example.ui.components.MetadataTemplatesDialog
+import com.example.ui.components.PlaylistPickerDialog
 import com.example.ui.components.PreviewDialogTab
 import com.example.ui.components.VideoPlaybackPreviewDialog
 import com.example.ui.model.StudioText
@@ -158,6 +161,10 @@ fun UploadHubScreen(
     onDismissExpiredTokenDialog: () -> Unit,
     onToggleChannel: (Int, Boolean) -> Unit,
     onOpenSlotLink: (Int) -> Unit,
+    onOpenPlaylistPicker: (Int) -> Unit = {},
+    onRefreshPlaylists: (Int) -> Unit = {},
+    onSelectPlaylist: (Int, String, String) -> Unit = { _, _, _ -> },
+    onDismissPlaylistPicker: () -> Unit = {},
     onNavigateToChannels: () -> Unit,
     onRunPreFlightCheck: () -> Unit,
     onApplyAiSuggestions: (PreFlightEvaluation) -> Unit,
@@ -981,7 +988,8 @@ fun UploadHubScreen(
                                         channel = channel,
                                         text = text,
                                         onToggle = { enabled -> onToggleChannel(slot, enabled) },
-                                        onLinkSlot = { onOpenSlotLink(slot) }
+                                        onLinkSlot = { onOpenSlotLink(slot) },
+                                        onPickPlaylist = { onOpenPlaylistPicker(slot) }
                                     )
                                 }
                             }
@@ -1125,6 +1133,17 @@ fun UploadHubScreen(
                     Text(text.goToChannels)
                 }
             }
+        )
+    }
+
+    if (state.playlistPicker.slotIndex != null) {
+        PlaylistPickerDialog(
+            pickerState = state.playlistPicker,
+            text = text,
+            onRefresh = onRefreshPlaylists,
+            onSelectPlaylist = onSelectPlaylist,
+            onOpenReauth = onOpenSlotLink,
+            onDismiss = onDismissPlaylistPicker
         )
     }
 }
@@ -1601,89 +1620,151 @@ private fun TargetChannelRow(
     channel: ChannelEntity?,
     text: StudioText,
     onToggle: (Boolean) -> Unit,
-    onLinkSlot: () -> Unit
+    onLinkSlot: () -> Unit,
+    onPickPlaylist: () -> Unit
 ) {
     Surface(
         shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = if (channel != null) 1f else 0.45f),
         modifier = Modifier.fillMaxWidth()
     ) {
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Surface(
-                shape = MaterialTheme.shapes.small,
-                color = if (channel != null) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
-                else MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Text(
-                    text = "0$slotIndex",
-                    style = MonoMetricStyle,
-                    color = if (channel != null) MaterialTheme.colorScheme.primary
-                    else MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                )
-            }
-
-            if (channel != null) {
-                val context = LocalContext.current
-                val avatarReq = remember(channel.thumbnailUrl) {
-                    ImageRequest.Builder(context)
-                        .data(channel.thumbnailUrl)
-                        .size(108, 108)
-                        .crossfade(false)
-                        .build()
-                }
-                AsyncImage(
-                    model = avatarReq,
-                    contentDescription = channel.channelTitle,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .size(36.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.surface)
-                )
-                Column(modifier = Modifier.weight(1f)) {
+                Surface(
+                    shape = MaterialTheme.shapes.small,
+                    color = if (channel != null) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+                    else MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)
+                ) {
                     Text(
-                        text = channel.channelTitle,
-                        style = MaterialTheme.typography.labelLarge,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        text = "0$slotIndex",
+                        style = MonoMetricStyle,
+                        color = if (channel != null) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                     )
+                }
+
+                if (channel != null) {
+                    val context = LocalContext.current
+                    val avatarReq = remember(channel.thumbnailUrl) {
+                        ImageRequest.Builder(context)
+                            .data(channel.thumbnailUrl)
+                            .size(108, 108)
+                            .crossfade(false)
+                            .build()
+                    }
+                    AsyncImage(
+                        model = avatarReq,
+                        contentDescription = channel.channelTitle,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.surface)
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = channel.channelTitle,
+                            style = MaterialTheme.typography.labelLarge,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = channel.channelHandle,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Switch(
+                        checked = channel.isEnabledForUpload,
+                        onCheckedChange = onToggle,
+                        modifier = Modifier.testTag("toggle_slot_$slotIndex")
+                    )
+                } else {
                     Text(
-                        text = channel.channelHandle,
+                        text = text.emptySlotTitle,
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        modifier = Modifier.weight(1f)
                     )
+                    OutlinedButton(
+                        onClick = onLinkSlot,
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                        modifier = Modifier
+                            .height(36.dp)
+                            .testTag("quick_link_slot_$slotIndex")
+                    ) {
+                        Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(text.connectBtn)
+                    }
                 }
-                Switch(
-                    checked = channel.isEnabledForUpload,
-                    onCheckedChange = onToggle,
-                    modifier = Modifier.testTag("toggle_slot_$slotIndex")
-                )
-            } else {
-                Text(
-                    text = text.emptySlotTitle,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.weight(1f)
-                )
-                OutlinedButton(
-                    onClick = onLinkSlot,
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+            }
+
+            if (channel != null && channel.isEnabledForUpload) {
+                val hasPlaylist = channel.defaultPlaylistId.isNotBlank() &&
+                    channel.defaultPlaylistTitle.isNotBlank()
+                Surface(
+                    onClick = onPickPlaylist,
+                    shape = MaterialTheme.shapes.small,
+                    color = if (hasPlaylist) {
+                        MaterialTheme.colorScheme.tertiary.copy(alpha = 0.14f)
+                    } else {
+                        MaterialTheme.colorScheme.surface
+                    },
                     modifier = Modifier
-                        .height(36.dp)
-                        .testTag("quick_link_slot_$slotIndex")
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("pick_playlist_slot_$slotIndex")
                 ) {
-                    Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text(text.connectBtn)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (hasPlaylist) {
+                                Icons.AutoMirrored.Filled.PlaylistAddCheck
+                            } else {
+                                Icons.AutoMirrored.Filled.PlaylistAdd
+                            },
+                            contentDescription = text.playlistBtnLabel,
+                            tint = if (hasPlaylist) MaterialTheme.colorScheme.tertiary
+                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = if (hasPlaylist) {
+                                "${text.playlistChipPrefix}: ${channel.defaultPlaylistTitle}"
+                            } else {
+                                "${text.playlistChipPrefix}: ${text.playlistNoneLabel}"
+                            },
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (hasPlaylist) MaterialTheme.colorScheme.tertiary
+                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Text(
+                            text = text.changeThumbnailBtn,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
                 }
             }
         }

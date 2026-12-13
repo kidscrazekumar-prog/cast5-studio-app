@@ -6,7 +6,9 @@ import com.example.data.local.AppDatabase
 import com.example.data.local.ChannelDao
 import com.example.data.local.ChannelEntity
 import com.example.data.model.YouTubeChannel
+import com.example.data.model.YouTubePlaylistItem
 import com.example.data.network.YouTubeApiClient
+import com.example.data.network.YouTubeApiException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -28,8 +30,10 @@ class ChannelRepository(
         connectionMethod: String
     ): Result<YouTubeChannel> {
         val cleanToken = accessToken.trim()
+        val existing = channelDao.getChannelBySlot(slotIndex)
         return apiClient.fetchMyChannel(cleanToken).map { profile ->
             val now = System.currentTimeMillis()
+            val sameChannel = existing != null && existing.channelId == profile.channelId
             val entity = ChannelEntity(
                 slotIndex = slotIndex,
                 channelId = profile.channelId,
@@ -44,8 +48,11 @@ class ChannelRepository(
                 accessToken = cleanToken,
                 tokenAcquiredAt = now,
                 lastSyncedAt = now,
-                isEnabledForUpload = true,
-                connectionMethod = connectionMethod
+                isEnabledForUpload = existing?.isEnabledForUpload ?: true,
+                connectionMethod = connectionMethod,
+                customTagSuffix = if (sameChannel) existing?.customTagSuffix.orEmpty() else "",
+                defaultPlaylistId = if (sameChannel) existing?.defaultPlaylistId.orEmpty() else "",
+                defaultPlaylistTitle = if (sameChannel) existing?.defaultPlaylistTitle.orEmpty() else ""
             )
             channelDao.upsertChannel(entity)
             entity.toDomain()
@@ -108,6 +115,54 @@ class ChannelRepository(
 
     suspend fun updateCustomTagSuffix(slotIndex: Int, suffix: String) {
         channelDao.updateCustomTagSuffix(slotIndex, suffix.trim().take(120))
+    }
+
+    suspend fun fetchChannelPlaylists(slotIndex: Int): Result<List<YouTubePlaylistItem>> {
+        val existing = channelDao.getChannelBySlot(slotIndex)
+            ?: return Result.failure(IllegalStateException("Channel slot $slotIndex is empty."))
+
+        var activeToken = existing.accessToken
+        var refreshedNow = false
+        val ageMs = System.currentTimeMillis() - existing.tokenAcquiredAt
+        if (ageMs > 40 * 60 * 1000L) {
+            val refreshed = YouTubeAuthManager.trySilentTokenRefresh(
+                context = context,
+                accountEmail = existing.accountEmail
+            )
+            if (!refreshed.isNullOrBlank()) {
+                activeToken = refreshed
+                refreshedNow = true
+                channelDao.updateToken(
+                    slotIndex = existing.slotIndex,
+                    token = refreshed,
+                    acquiredAt = System.currentTimeMillis()
+                )
+            }
+        }
+
+        val initialResult = apiClient.fetchMyPlaylists(activeToken)
+        val err = initialResult.exceptionOrNull()
+        if (!refreshedNow && err is YouTubeApiException && err.httpCode == 401) {
+            val refreshed = YouTubeAuthManager.trySilentTokenRefresh(
+                context = context,
+                accountEmail = existing.accountEmail
+            )
+            if (!refreshed.isNullOrBlank()) {
+                channelDao.updateToken(
+                    slotIndex = existing.slotIndex,
+                    token = refreshed,
+                    acquiredAt = System.currentTimeMillis()
+                )
+                return apiClient.fetchMyPlaylists(refreshed)
+            }
+        }
+        return initialResult
+    }
+
+    suspend fun updateDefaultPlaylist(slotIndex: Int, playlistId: String, playlistTitle: String) {
+        val cleanId = playlistId.trim()
+        val cleanTitle = if (cleanId.isBlank()) "" else playlistTitle.trim().take(120)
+        channelDao.updateDefaultPlaylist(slotIndex, cleanId, cleanTitle)
     }
 
     suspend fun verifyAndRefreshTokens(slotIndices: List<Int>): List<YouTubeChannel> {

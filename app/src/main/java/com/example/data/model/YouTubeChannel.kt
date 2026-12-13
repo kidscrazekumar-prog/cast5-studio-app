@@ -18,8 +18,19 @@ data class YouTubeChannel(
     val lastSyncedAt: Long = 0L,
     val isEnabledForUpload: Boolean = true,
     val connectionMethod: String = "GOOGLE_OAUTH",
-    val customTagSuffix: String = ""
+    val customTagSuffix: String = "",
+    val defaultPlaylistId: String = "",
+    val defaultPlaylistTitle: String = ""
 ) {
     val isTokenFresh: Boolean
         get() = tokenAcquiredAt > 0L && (System.currentTimeMillis() - tokenAcquiredAt) < 55 * 60 * 1000L
 }
+
+@Immutable
+data class YouTubePlaylistItem(
+    val id: String,
+    val title: String,
+    val itemCount: Int = 0,
+    val privacyStatus: String = "public",
+    val thumbnailUrl: String = ""
+)

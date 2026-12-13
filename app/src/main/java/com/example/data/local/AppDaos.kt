@@ -30,6 +30,12 @@ interface ChannelDao {
     @Query("UPDATE channels SET customTagSuffix = :suffix WHERE slotIndex = :slotIndex")
     suspend fun updateCustomTagSuffix(slotIndex: Int, suffix: String)
 
+    @Query(
+        "UPDATE channels SET defaultPlaylistId = :playlistId, defaultPlaylistTitle = :playlistTitle " +
+            "WHERE slotIndex = :slotIndex"
+    )
+    suspend fun updateDefaultPlaylist(slotIndex: Int, playlistId: String, playlistTitle: String)
+
     @Query("DELETE FROM channels WHERE slotIndex = :slotIndex")
     suspend fun deleteChannelBySlot(slotIndex: Int)
 }
@@ -53,7 +59,8 @@ interface UploadDao {
     @Query(
         "UPDATE channel_upload_tasks SET status = :status, progressPercent = :progressPercent, " +
             "uploadedBytes = :uploadedBytes, totalBytes = :totalBytes, uploadedVideoId = :uploadedVideoId, " +
-            "errorMessage = :errorMessage, thumbnailStatus = :thumbnailStatus, updatedAt = :updatedAt " +
+            "errorMessage = :errorMessage, thumbnailStatus = :thumbnailStatus, " +
+            "playlistStatus = :playlistStatus, updatedAt = :updatedAt " +
             "WHERE taskId = :taskId"
     )
     suspend fun updateTaskState(
@@ -65,6 +72,7 @@ interface UploadDao {
         uploadedVideoId: String?,
         errorMessage: String?,
         thumbnailStatus: String = ThumbnailUploadStatus.NONE.name,
+        playlistStatus: String = PlaylistAttachStatus.NONE.name,
         updatedAt: Long = System.currentTimeMillis()
     )
 
@@ -75,6 +83,17 @@ interface UploadDao {
     suspend fun updateThumbnailState(
         taskId: String,
         thumbnailStatus: String,
+        errorMessage: String?,
+        updatedAt: Long = System.currentTimeMillis()
+    )
+
+    @Query(
+        "UPDATE channel_upload_tasks SET playlistStatus = :playlistStatus, errorMessage = :errorMessage, " +
+            "updatedAt = :updatedAt WHERE taskId = :taskId"
+    )
+    suspend fun updatePlaylistState(
+        taskId: String,
+        playlistStatus: String,
         errorMessage: String?,
         updatedAt: Long = System.currentTimeMillis()
     )
