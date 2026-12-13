@@ -479,4 +479,23 @@ data class StudioText(val lang: AppLanguage) {
     // Settings Dark Mode Toggle
     val darkModeTitle get() = if (hi) "डार्क मोड (स्टूडियो थीम)" else "Dark Mode"
     val darkModeDesc get() = if (hi) "कम रोशनी में आरामदायक स्टूडियो प्रबंधन के लिए डार्क थीम चालू रखें।" else "Keep dark studio theme enabled for comfortable low-light management."
+
+    // Personal Profile / Reels: Share to Facebook + Scheduled Reminder
+    val shareToFacebookTitle get() = if (hi) "Facebook / Reels पर शेयर करें" else "Share to Facebook / Reels"
+    val shareFacebookBtn get() = if (hi) "Facebook / Reels" else "Share to Facebook"
+    val shareFacebookDesc get() = if (hi) "पर्सनल प्रोफ़ाइल, Reels या Page पर 1 टैप में पोस्ट करने के लिए सीधे Facebook ऐप खोलें (कैप्शन अपने-आप कॉपी होगा)।" else "Opens Facebook directly for Personal Profile, Reels, or Page posting (caption copied automatically)."
+    val fbScheduleToggleTitle get() = if (hi) "तय समय पर Facebook / Reels रिमाइंडर भी भेजें" else "Also send Facebook / Reels reminder at scheduled time"
+    val fbScheduleToggleDesc get() = if (hi) "Meta नीति के कारण पर्सनल प्रोफ़ाइल पर बैकग्राउंड ऑटो-पोस्ट बंद है — तय समय पर नोटिफिकेशन टैप करते ही वीडियो Facebook में खुल जाएगा।" else "Meta blocks background auto-posting on personal profiles — tapping the reminder notification opens this video straight in Facebook."
+    val scheduleFbOnlyBtn get() = if (hi) "Facebook रिमाइंडर सेट करें" else "Schedule FB Reminder"
+    val fbOpenedCaptionCopiedMsg get() = if (hi) "Facebook खुल गया — टाइटल और #Tags क्लिपबोर्ड में कॉपी हो गए हैं ✓" else "Facebook opened — title & #tags copied to clipboard ✓"
+    val fbShareFailedMsg get() = if (hi) "इस डिवाइस पर Facebook शेयर करने के लिए ऐप नहीं मिला।" else "Could not find Facebook or a compatible share app."
+    fun fbReminderScheduledMsg(whenText: String) = if (hi) {
+        "Facebook / Reels रिमाइंडर सेट हो गया ($whenText) ✓"
+    } else {
+        "Facebook / Reels reminder scheduled for $whenText ✓"
+    }
+    val shareFbVideoQueueBtn get() = if (hi) "FB / Reels शेयर" else "Share Video FB"
+    val shareFbLinkQueueBtn get() = if (hi) "FB लिंक शेयर" else "Share Link FB"
+    val remindFbBatchBtn get() = if (hi) "FB रिमाइंडर" else "FB Remind"
+    val fbFileMissingMsg get() = if (hi) "इस अपलोड की स्थानीय वीडियो फ़ाइल हटाई जा चुकी है; आप YouTube लिंक शेयर कर सकते हैं।" else "Local video file was cleaned up; you can still share the YouTube link to Facebook."
 }

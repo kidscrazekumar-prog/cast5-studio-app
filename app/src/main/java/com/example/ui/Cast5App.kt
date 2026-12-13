@@ -295,6 +295,9 @@ private fun Cast5StudioHome(
                                 onCategoryChange = studioViewModel::updateCategory,
                                 onMadeForKidsChange = studioViewModel::updateMadeForKids,
                                 onShortModeChange = studioViewModel::updateShortMode,
+                                onScheduleFbReminderChange = studioViewModel::updateScheduleFbReminderWithUpload,
+                                onScheduleFbOnly = studioViewModel::scheduleFacebookReminderOnly,
+                                onShowMessage = studioViewModel::showMessage,
                                 onWifiOnlyChange = studioViewModel::toggleWifiOnlyUpload,
                                 onClearDraft = studioViewModel::clearDraft,
                                 onSaveTemplate = studioViewModel::saveCurrentAsTemplate,
@@ -412,6 +415,9 @@ private fun Cast5StudioHome(
                                 onCancelBatch = studioViewModel::cancelBatch,
                                 onDeleteBatch = studioViewModel::deleteBatch,
                                 onClearCompleted = studioViewModel::clearCompletedBatches,
+                                onScheduleFbReminder = { batchWithTasks ->
+                                    studioViewModel.scheduleBatchFacebookReminder(batchWithTasks.batch)
+                                },
                                 onShowMessage = studioViewModel::showMessage
                             )
                         }

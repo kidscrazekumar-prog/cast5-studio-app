@@ -26,7 +26,9 @@ import com.example.data.local.UploadBatchEntity
 import com.example.data.local.UploadBatchWithTasks
 import com.example.data.local.UploadTaskStatus
 import com.example.data.model.YouTubeChannel
+import com.example.util.FacebookShareHelper
 import com.example.util.UploadMetadataBuilder
+import com.example.worker.FacebookReminderWorker
 import com.example.worker.MultiChannelUploadWorker
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -429,8 +431,84 @@ class StudioRepository(
         uploadDao.markBatchTasksCancelled(batchId = batchId, reason = "Cancelled by user")
     }
 
+    suspend fun scheduleFacebookReminderForBatch(
+        batchId: String,
+        publishAtEpochMs: Long,
+        title: String,
+        description: String,
+        tagsCsv: String,
+        mimeType: String,
+        isShort: Boolean
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val batch = uploadDao.getBatchWithTasks(batchId)?.batch
+                ?: error("Upload batch not found.")
+            val file = File(batch.localFilePath)
+            require(file.exists() && file.length() > 0L) { "Local staged video file is unavailable." }
+            val caption = FacebookShareHelper.buildFacebookCaption(
+                title = title,
+                description = description,
+                tagsCsv = tagsCsv,
+                isShortOrReel = isShort
+            )
+            FacebookReminderWorker.schedule(
+                context = context,
+                reminderId = batchId,
+                publishAtEpochMs = publishAtEpochMs,
+                title = title.trim().ifBlank { batch.originalFileName },
+                caption = caption,
+                filePath = file.absolutePath,
+                mimeType = mimeType,
+                isReel = isShort
+            )
+        }
+    }
+
+    suspend fun scheduleStandaloneFacebookReminder(
+        videoMeta: PickedVideoMeta,
+        publishAtEpochMs: Long,
+        title: String,
+        description: String,
+        tagsCsv: String,
+        isShort: Boolean
+    ): Result<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            val reminderId = UUID.randomUUID().toString()
+            val reminderDir = File(context.filesDir, "fb_reminders").apply { mkdirs() }
+            val reminderFile = File(reminderDir, "$reminderId.mp4")
+
+            context.contentResolver.openInputStream(videoMeta.uri)?.use { input ->
+                FileOutputStream(reminderFile).use { output ->
+                    input.copyTo(output, bufferSize = 1024 * 1024)
+                }
+            } ?: error("Unable to open selected video file.")
+
+            require(reminderFile.length() > 0L) { "Selected video file is empty." }
+
+            val cleanTitle = title.trim().ifBlank { videoMeta.displayName }
+            val caption = FacebookShareHelper.buildFacebookCaption(
+                title = cleanTitle,
+                description = description,
+                tagsCsv = tagsCsv,
+                isShortOrReel = isShort
+            )
+            FacebookReminderWorker.schedule(
+                context = context,
+                reminderId = reminderId,
+                publishAtEpochMs = publishAtEpochMs,
+                title = cleanTitle,
+                caption = caption,
+                filePath = reminderFile.absolutePath,
+                mimeType = videoMeta.mimeType,
+                isReel = isShort
+            )
+            reminderId
+        }
+    }
+
     suspend fun deleteBatch(batchId: String) = withContext(Dispatchers.IO) {
         workManager.cancelUniqueWork("upload_batch_$batchId")
+        workManager.cancelUniqueWork("fb_reminder_$batchId")
         val batch = uploadDao.getBatchWithTasks(batchId)?.batch
         if (batch != null) {
             runCatching { File(batch.localFilePath).delete() }
@@ -447,6 +525,7 @@ class StudioRepository(
         workManager.cancelAllWork()
         db.clearAllTables()
         runCatching { File(context.filesDir, "staged_uploads").deleteRecursively() }
+        runCatching { File(context.filesDir, "fb_reminders").deleteRecursively() }
         prefs.clearAll()
     }
 

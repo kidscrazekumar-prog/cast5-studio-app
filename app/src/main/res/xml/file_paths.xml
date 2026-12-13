@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <files-path
+        name="staged_uploads"
+        path="staged_uploads/" />
+    <files-path
+        name="fb_reminders"
+        path="fb_reminders/" />
+</paths>

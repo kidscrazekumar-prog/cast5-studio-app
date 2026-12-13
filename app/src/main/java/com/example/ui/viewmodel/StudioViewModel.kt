@@ -17,6 +17,7 @@ import com.example.data.local.AppLanguage
 import com.example.data.local.ChannelEntity
 import com.example.data.local.MetadataTemplateEntity
 import com.example.data.local.SavedDraft
+import com.example.data.local.UploadBatchEntity
 import com.example.data.local.UploadBatchWithTasks
 import com.example.data.local.UploadTaskStatus
 import com.example.data.model.YouTubeChannel
@@ -24,6 +25,7 @@ import com.example.data.repository.PickedThumbnailMeta
 import com.example.data.repository.PickedVideoMeta
 import com.example.data.repository.StudioRepository
 import com.example.ui.model.StudioText
+import com.example.ui.util.formatScheduledDateTime
 import com.example.util.NetworkErrorHelper
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -66,6 +68,7 @@ data class StudioUiState(
     val categoryId: String = "22",
     val madeForKids: Boolean = false,
     val isShortMode: Boolean = false,
+    val scheduleFbReminderWithUpload: Boolean = true,
     val wifiOnlyUpload: Boolean = false,
     val templates: List<MetadataTemplateEntity> = emptyList(),
     val hasSavedDraftRestored: Boolean = false,
@@ -95,6 +98,7 @@ private data class FormDraftState(
     val categoryId: String = "22",
     val madeForKids: Boolean = false,
     val isShortMode: Boolean = false,
+    val scheduleFbReminderWithUpload: Boolean = true,
     val hasSavedDraftRestored: Boolean = false,
     val isCheckingTokens: Boolean = false,
     val expiredTokenChannels: List<YouTubeChannel> = emptyList(),
@@ -181,6 +185,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             categoryId = draft.categoryId,
             madeForKids = draft.madeForKids,
             isShortMode = draft.isShortMode,
+            scheduleFbReminderWithUpload = draft.scheduleFbReminderWithUpload,
             wifiOnlyUpload = wifiOnly,
             templates = templates,
             hasSavedDraftRestored = draft.hasSavedDraftRestored,
@@ -504,6 +509,83 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         draftState.update { it.copy(isShortMode = isShort) }
     }
 
+    fun updateScheduleFbReminderWithUpload(enabled: Boolean) {
+        draftState.update { it.copy(scheduleFbReminderWithUpload = enabled) }
+    }
+
+    fun scheduleFacebookReminderOnly() {
+        val state = uiState.value
+        val text = StudioText(state.language)
+        val video = state.selectedVideo
+        if (video == null) {
+            showMessage(text.msgNeedVideo)
+            return
+        }
+        val scheduledAt = state.scheduledAtEpochMs
+        if (scheduledAt == null || scheduledAt <= System.currentTimeMillis() + 60_000L) {
+            showMessage(text.msgScheduleMustBeFuture)
+            return
+        }
+        viewModelScope.launch {
+            draftState.update { it.copy(isStagingUpload = true) }
+            val res = repository.scheduleStandaloneFacebookReminder(
+                videoMeta = video,
+                publishAtEpochMs = scheduledAt,
+                title = state.title,
+                description = state.description,
+                tagsCsv = state.tagsCsv,
+                isShort = state.isShortMode
+            )
+            res.fold(
+                onSuccess = {
+                    val whenLabel = formatScheduledDateTime(scheduledAt)
+                    draftState.update {
+                        it.copy(
+                            isStagingUpload = false,
+                            snackbarMessage = text.fbReminderScheduledMsg(whenLabel)
+                        )
+                    }
+                },
+                onFailure = { err ->
+                    draftState.update {
+                        it.copy(
+                            isStagingUpload = false,
+                            snackbarMessage = err.message ?: "Failed to schedule Facebook reminder."
+                        )
+                    }
+                }
+            )
+        }
+    }
+
+    fun scheduleBatchFacebookReminder(batch: UploadBatchEntity) {
+        val state = uiState.value
+        val text = StudioText(state.language)
+        val publishAt = batch.publishAtEpochMs ?: return
+        if (publishAt <= System.currentTimeMillis() + 60_000L) {
+            showMessage(text.msgScheduleMustBeFuture)
+            return
+        }
+        viewModelScope.launch {
+            repository.scheduleFacebookReminderForBatch(
+                batchId = batch.batchId,
+                publishAtEpochMs = publishAt,
+                title = batch.title,
+                description = batch.description,
+                tagsCsv = batch.tagsCsv,
+                mimeType = batch.mimeType,
+                isShort = batch.isShort
+            ).fold(
+                onSuccess = {
+                    showMessage(text.fbReminderScheduledMsg(formatScheduledDateTime(publishAt)))
+                },
+                onFailure = {
+                    showMessage(text.fbFileMissingMsg)
+                }
+            )
+        }
+    }
+
     fun dismissDuplicateWarning() {
         draftState.update { it.copy(showDuplicateWarning = false) }
     }
@@ -596,7 +678,18 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                 isShort = state.isShortMode
             )
             res.fold(
-                onSuccess = {
+                onSuccess = { batchId ->
+                    if (isScheduled && scheduledAt != null && state.scheduleFbReminderWithUpload) {
+                        repository.scheduleFacebookReminderForBatch(
+                            batchId = batchId,
+                            publishAtEpochMs = scheduledAt,
+                            title = state.title,
+                            description = state.description,
+                            tagsCsv = state.tagsCsv,
+                            mimeType = video.mimeType,
+                            isShort = state.isShortMode
+                        )
+                    }
                     val defaultPrivacy = runCatching { repository.defaultPrivacyFlow.first() }.getOrDefault("private")
                     repository.clearDraft()
                     draftState.update {

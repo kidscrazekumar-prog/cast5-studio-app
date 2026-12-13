@@ -40,7 +40,9 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Movie
+import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Smartphone
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.VideoFile
@@ -121,6 +123,7 @@ import com.example.ui.theme.MonoMetricStyle
 import com.example.ui.util.formatDuration
 import com.example.ui.util.formatFileSize
 import com.example.ui.util.formatScheduledDateTime
+import com.example.util.FacebookShareHelper
 import com.example.ui.viewmodel.PreFlightUiState
 import com.example.ui.viewmodel.StudioUiState
 import java.util.Calendar
@@ -142,6 +145,9 @@ fun UploadHubScreen(
     onCategoryChange: (String) -> Unit,
     onMadeForKidsChange: (Boolean) -> Unit,
     onShortModeChange: (Boolean) -> Unit,
+    onScheduleFbReminderChange: (Boolean) -> Unit,
+    onScheduleFbOnly: () -> Unit,
+    onShowMessage: (String) -> Unit,
     onWifiOnlyChange: (Boolean) -> Unit,
     onClearDraft: () -> Unit,
     onSaveTemplate: (String) -> Unit,
@@ -176,6 +182,11 @@ fun UploadHubScreen(
     ) {
         // Proceed with upload regardless of notification grant
         onStartUpload()
+    }
+    val fbReminderNotificationLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) {
+        onScheduleFbOnly()
     }
 
     val channelMap = remember(state.channels) { state.channels.associateBy { it.slotIndex } }
@@ -478,6 +489,40 @@ fun UploadHubScreen(
                                     )
                                 }
                             }
+                            OutlinedButton(
+                                onClick = {
+                                    val caption = FacebookShareHelper.buildFacebookCaption(
+                                        title = state.title.ifBlank { video.displayName.substringBeforeLast('.') },
+                                        description = state.description,
+                                        tagsCsv = state.tagsCsv,
+                                        isShortOrReel = state.isShortMode
+                                    )
+                                    val launched = FacebookShareHelper.shareVideoToFacebook(
+                                        context = context,
+                                        videoUri = video.uri,
+                                        mimeType = video.mimeType,
+                                        caption = caption,
+                                        chooserTitle = text.shareToFacebookTitle
+                                    )
+                                    onShowMessage(if (launched) text.fbOpenedCaptionCopiedMsg else text.fbShareFailedMsg)
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .testTag("share_facebook_now_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Share,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = text.shareFacebookBtn,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                     }
                 }
@@ -767,8 +812,24 @@ fun UploadHubScreen(
                             }
                             SchedulePickerPanel(
                                 scheduledAtEpochMs = defaultScheduledMs,
+                                scheduleFbReminderWithUpload = state.scheduleFbReminderWithUpload,
+                                hasSelectedVideo = state.selectedVideo != null,
+                                isStaging = state.isStagingUpload,
                                 text = text,
-                                onScheduledAtChange = onScheduledAtChange
+                                onScheduledAtChange = onScheduledAtChange,
+                                onScheduleFbReminderChange = onScheduleFbReminderChange,
+                                onScheduleFbOnly = {
+                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                                        ContextCompat.checkSelfPermission(
+                                            context,
+                                            Manifest.permission.POST_NOTIFICATIONS
+                                        ) != PackageManager.PERMISSION_GRANTED
+                                    ) {
+                                        fbReminderNotificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                    } else {
+                                        onScheduleFbOnly()
+                                    }
+                                }
                             )
                         }
 
@@ -2007,8 +2068,13 @@ private fun YesNoDecisionPill(
 @Composable
 private fun SchedulePickerPanel(
     scheduledAtEpochMs: Long,
+    scheduleFbReminderWithUpload: Boolean,
+    hasSelectedVideo: Boolean,
+    isStaging: Boolean,
     text: StudioText,
-    onScheduledAtChange: (Long) -> Unit
+    onScheduledAtChange: (Long) -> Unit,
+    onScheduleFbReminderChange: (Boolean) -> Unit,
+    onScheduleFbOnly: () -> Unit
 ) {
     var showDatePicker by remember { mutableStateOf(false) }
     var showTimePicker by remember { mutableStateOf(false) }
@@ -2114,6 +2180,67 @@ private fun SchedulePickerPanel(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+
+            Surface(
+                shape = MaterialTheme.shapes.small,
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.NotificationsActive,
+                            contentDescription = text.fbScheduleToggleTitle,
+                            tint = MaterialTheme.colorScheme.secondary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = text.fbScheduleToggleTitle,
+                                style = MaterialTheme.typography.labelLarge
+                            )
+                            Text(
+                                text = text.fbScheduleToggleDesc,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = scheduleFbReminderWithUpload,
+                            onCheckedChange = onScheduleFbReminderChange,
+                            modifier = Modifier.testTag("schedule_fb_reminder_switch")
+                        )
+                    }
+
+                    if (hasSelectedVideo) {
+                        OutlinedButton(
+                            onClick = onScheduleFbOnly,
+                            enabled = !isStaging,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("schedule_fb_only_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Share,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(text.scheduleFbOnlyBtn)
+                        }
+                    }
+                }
+            }
         }
     }
 

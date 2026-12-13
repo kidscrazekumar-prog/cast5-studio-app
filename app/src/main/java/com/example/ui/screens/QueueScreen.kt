@@ -32,9 +32,11 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.RocketLaunch
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.ButtonDefaults
@@ -75,6 +77,8 @@ import com.example.ui.model.StudioText
 import com.example.ui.theme.MonoMetricStyle
 import com.example.ui.util.formatFileSize
 import com.example.ui.util.formatTimestamp
+import com.example.util.FacebookShareHelper
+import java.io.File
 
 private enum class QueueFilterMode {
     ALL,
@@ -94,6 +98,7 @@ fun QueueScreen(
     onCancelBatch: (String) -> Unit,
     onDeleteBatch: (String) -> Unit,
     onClearCompleted: () -> Unit,
+    onScheduleFbReminder: (UploadBatchWithTasks) -> Unit = {},
     onShowMessage: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
@@ -269,6 +274,44 @@ fun QueueScreen(
                             onCancelTask = onCancelTask,
                             onCancelBatch = { onCancelBatch(batchWithTasks.batch.batchId) },
                             onDeleteBatch = { onDeleteBatch(batchWithTasks.batch.batchId) },
+                            onScheduleFbReminder = { onScheduleFbReminder(batchWithTasks) },
+                            onShareVideoToFb = {
+                                val batch = batchWithTasks.batch
+                                val file = File(batch.localFilePath)
+                                if (!file.exists()) {
+                                    onShowMessage(text.fbFileMissingMsg)
+                                } else {
+                                    val caption = FacebookShareHelper.buildFacebookCaption(
+                                        title = batch.title,
+                                        description = batch.description,
+                                        tagsCsv = batch.tagsCsv,
+                                        isShortOrReel = batch.isShort
+                                    )
+                                    val launched = FacebookShareHelper.shareVideoToFacebook(
+                                        context = context,
+                                        videoUri = Uri.fromFile(file),
+                                        mimeType = batch.mimeType,
+                                        caption = caption,
+                                        chooserTitle = text.shareToFacebookTitle
+                                    )
+                                    onShowMessage(if (launched) text.fbOpenedCaptionCopiedMsg else text.fbShareFailedMsg)
+                                }
+                            },
+                            onShareLinkToFb = { url, batchTitle, batchDesc, batchTags, isShort ->
+                                val caption = FacebookShareHelper.buildFacebookCaption(
+                                    title = batchTitle,
+                                    description = batchDesc,
+                                    tagsCsv = batchTags,
+                                    isShortOrReel = isShort
+                                )
+                                val launched = FacebookShareHelper.shareLinkToFacebook(
+                                    context = context,
+                                    url = url,
+                                    caption = caption,
+                                    chooserTitle = text.shareToFacebookTitle
+                                )
+                                onShowMessage(if (launched) text.fbOpenedCaptionCopiedMsg else text.fbShareFailedMsg)
+                            },
                             onCopyAllLinks = { linksText, count ->
                                 val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                                 clipboard.setPrimaryClip(ClipData.newPlainText("YouTube Links", linksText))
@@ -282,6 +325,7 @@ fun QueueScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun BatchCard(
     item: UploadBatchWithTasks,
@@ -291,6 +335,9 @@ private fun BatchCard(
     onCancelTask: (String) -> Unit,
     onCancelBatch: () -> Unit,
     onDeleteBatch: () -> Unit,
+    onScheduleFbReminder: () -> Unit,
+    onShareVideoToFb: () -> Unit,
+    onShareLinkToFb: (url: String, title: String, desc: String, tags: String, isShort: Boolean) -> Unit,
     onCopyAllLinks: (String, Int) -> Unit
 ) {
     val batch = item.batch
@@ -457,22 +504,79 @@ private fun BatchCard(
                 }
             }
 
-            if (completedLinks.isNotEmpty()) {
-                OutlinedButton(
-                    onClick = {
-                        val formatted = completedLinks.joinToString("\n") { t ->
-                            "${t.channelTitle}: https://youtu.be/${t.uploadedVideoId}"
-                        }
-                        onCopyAllLinks(formatted, completedLinks.size)
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(44.dp)
-                        .testTag("copy_all_links_${batch.batchId}")
+            val hasLocalFile = remember(batch.localFilePath) {
+                batch.localFilePath.isNotBlank() && File(batch.localFilePath).exists()
+            }
+            val canScheduleFbRemind = hasLocalFile &&
+                batch.publishAtEpochMs != null &&
+                batch.publishAtEpochMs > System.currentTimeMillis() + 60_000L
+
+            if (hasLocalFile || completedLinks.isNotEmpty() || canScheduleFbRemind) {
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Icon(Icons.Filled.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("${text.copyAllLinksBtn} (${completedLinks.size})")
+                    if (hasLocalFile) {
+                        OutlinedButton(
+                            onClick = onShareVideoToFb,
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("share_fb_video_${batch.batchId}")
+                        ) {
+                            Icon(Icons.Filled.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(text.shareFbVideoQueueBtn)
+                        }
+                    }
+                    if (canScheduleFbRemind) {
+                        OutlinedButton(
+                            onClick = onScheduleFbReminder,
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("remind_fb_batch_${batch.batchId}")
+                        ) {
+                            Icon(Icons.Filled.NotificationsActive, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(text.remindFbBatchBtn)
+                        }
+                    }
+                    if (completedLinks.isNotEmpty()) {
+                        val primaryVideoId = completedLinks.first().uploadedVideoId
+                        OutlinedButton(
+                            onClick = {
+                                onShareLinkToFb(
+                                    "https://youtu.be/$primaryVideoId",
+                                    batch.title,
+                                    batch.description,
+                                    batch.tagsCsv,
+                                    batch.isShort
+                                )
+                            },
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("share_fb_link_${batch.batchId}")
+                        ) {
+                            Icon(Icons.Filled.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(text.shareFbLinkQueueBtn)
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                val formatted = completedLinks.joinToString("\n") { t ->
+                                    "${t.channelTitle}: https://youtu.be/${t.uploadedVideoId}"
+                                }
+                                onCopyAllLinks(formatted, completedLinks.size)
+                            },
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("copy_all_links_${batch.batchId}")
+                        ) {
+                            Icon(Icons.Filled.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("${text.copyAllLinksBtn} (${completedLinks.size})")
+                        }
+                    }
                 }
             }
         }
