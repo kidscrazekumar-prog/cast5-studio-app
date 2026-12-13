@@ -42,6 +42,7 @@ import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Smartphone
+import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.VideoFile
 import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material.icons.outlined.CalendarMonth
@@ -112,6 +113,8 @@ import com.example.ai.PreFlightEvaluation
 import com.example.data.local.ChannelEntity
 import com.example.data.local.MetadataTemplateEntity
 import com.example.ui.components.MetadataTemplatesDialog
+import com.example.ui.components.PreviewDialogTab
+import com.example.ui.components.VideoPlaybackPreviewDialog
 import com.example.ui.model.StudioText
 import com.example.ui.model.YOUTUBE_CATEGORIES
 import com.example.ui.theme.MonoMetricStyle
@@ -179,6 +182,7 @@ fun UploadHubScreen(
     val enabledCount = remember(state.channels) { state.channels.count { it.isEnabledForUpload } }
     var categoryExpanded by remember { mutableStateOf(false) }
     var showTemplatesDialog by remember { mutableStateOf(false) }
+    var previewDialogTab by remember { mutableStateOf<PreviewDialogTab?>(null) }
 
     Box(
         modifier = modifier.fillMaxSize(),
@@ -301,9 +305,13 @@ fun UploadHubScreen(
                         )
                         .clip(MaterialTheme.shapes.large)
                         .clickable {
-                            videoPickerLauncher.launch(
-                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)
-                            )
+                            if (video == null) {
+                                videoPickerLauncher.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)
+                                )
+                            } else {
+                                previewDialogTab = PreviewDialogTab.PLAYBACK
+                            }
                         }
                         .testTag("pick_video_card")
                 ) {
@@ -341,85 +349,134 @@ fun UploadHubScreen(
                             )
                         }
                     } else {
-                        Row(
+                        Column(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(14.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(14.dp)
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .width(118.dp)
-                                    .height(74.dp)
-                                    .clip(MaterialTheme.shapes.small)
-                                    .background(MaterialTheme.colorScheme.surfaceContainerHigh),
-                                contentAlignment = Alignment.Center
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(14.dp)
                             ) {
-                                val bmp = state.videoPreviewBitmap
-                                if (bmp != null) {
-                                    val imageBitmap = remember(bmp) { bmp.asImageBitmap() }
-                                    Image(
-                                        bitmap = imageBitmap,
-                                        contentDescription = video.displayName,
-                                        contentScale = ContentScale.Crop,
-                                        modifier = Modifier.fillMaxSize()
-                                    )
-                                } else {
-                                    Icon(
-                                        imageVector = Icons.Filled.Movie,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                                Surface(
-                                    shape = CircleShape,
-                                    color = Color.Black.copy(alpha = 0.65f),
-                                    modifier = Modifier.size(30.dp)
+                                Box(
+                                    modifier = Modifier
+                                        .width(118.dp)
+                                        .height(74.dp)
+                                        .clip(MaterialTheme.shapes.small)
+                                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                                        .clickable { previewDialogTab = PreviewDialogTab.PLAYBACK }
+                                        .testTag("video_preview_play_button"),
+                                    contentAlignment = Alignment.Center
                                 ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(
-                                            imageVector = Icons.Filled.PlayArrow,
-                                            contentDescription = null,
-                                            tint = Color.White,
-                                            modifier = Modifier.size(18.dp)
+                                    val bmp = state.videoPreviewBitmap
+                                    if (bmp != null) {
+                                        val imageBitmap = remember(bmp) { bmp.asImageBitmap() }
+                                        Image(
+                                            bitmap = imageBitmap,
+                                            contentDescription = video.displayName,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize()
                                         )
+                                    } else {
+                                        Icon(
+                                            imageVector = Icons.Filled.Movie,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = Color.Black.copy(alpha = 0.72f),
+                                        modifier = Modifier.size(34.dp)
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(
+                                                imageVector = Icons.Filled.PlayArrow,
+                                                contentDescription = text.playDesc,
+                                                tint = Color.White,
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Text(
+                                        text = video.displayName,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = "${formatFileSize(video.sizeBytes)} • ${formatDuration(video.durationMs)}",
+                                        style = MonoMetricStyle,
+                                        color = MaterialTheme.colorScheme.secondary
+                                    )
+                                    if (video.isAutoShortEligible) {
+                                        Surface(
+                                            shape = MaterialTheme.shapes.small,
+                                            color = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.16f)
+                                        ) {
+                                            Text(
+                                                text = "${text.shortDetectedBadge} (${video.width}×${video.height})",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.tertiary,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                            )
+                                        }
                                     }
                                 }
                             }
-                            Column(
-                                modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                Text(
-                                    text = video.displayName,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = "${formatFileSize(video.sizeBytes)} • ${formatDuration(video.durationMs)}",
-                                    style = MonoMetricStyle,
-                                    color = MaterialTheme.colorScheme.secondary
-                                )
-                                if (video.isAutoShortEligible) {
-                                    Surface(
-                                        shape = MaterialTheme.shapes.small,
-                                        color = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.16f)
-                                    ) {
-                                        Text(
-                                            text = "${text.shortDetectedBadge} (${video.width}×${video.height})",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.tertiary,
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                                        )
-                                    }
+                                Button(
+                                    onClick = { previewDialogTab = PreviewDialogTab.PLAYBACK },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(48.dp)
+                                        .testTag("preview_video_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.PlayArrow,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(
+                                        text = text.previewVideoBtn,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
                                 }
-                                Text(
-                                    text = text.changeVideo,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
+                                OutlinedButton(
+                                    onClick = {
+                                        videoPickerLauncher.launch(
+                                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)
+                                        )
+                                    },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(48.dp)
+                                        .testTag("change_video_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.SwapHoriz,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(
+                                        text = text.changeVideo,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                             }
                         }
                     }
@@ -513,6 +570,7 @@ fun UploadHubScreen(
                             PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                         )
                     },
+                    onPreviewThumbnail = { previewDialogTab = PreviewDialogTab.THUMBNAIL },
                     onClearThumbnail = onClearThumbnail
                 )
             }
@@ -522,7 +580,14 @@ fun UploadHubScreen(
                 item(key = "youtube_feed_preview", contentType = "feed_preview") {
                     YouTubeFeedPreviewCard(
                         state = state,
-                        text = text
+                        text = text,
+                        onPreviewMedia = {
+                            previewDialogTab = if (state.selectedVideo != null) {
+                                PreviewDialogTab.PLAYBACK
+                            } else {
+                                PreviewDialogTab.THUMBNAIL
+                            }
+                        }
                     )
                 }
             }
@@ -927,6 +992,39 @@ fun UploadHubScreen(
         )
     }
 
+    val activePreviewTab = previewDialogTab
+    if (activePreviewTab != null) {
+        val primaryChannelName = remember(state.channels) {
+            state.channels.firstOrNull { it.isEnabledForUpload }?.channelTitle
+                ?: state.channels.firstOrNull()?.channelTitle
+                ?: text.feedPreviewChannelFallback
+        }
+        VideoPlaybackPreviewDialog(
+            video = state.selectedVideo,
+            videoPreviewBitmap = state.videoPreviewBitmap,
+            thumbnail = state.selectedThumbnail,
+            thumbnailPreviewBitmap = state.thumbnailPreviewBitmap,
+            title = state.title,
+            isShortMode = state.isShortMode,
+            privacyStatus = state.privacyStatus,
+            enabledChannelCount = enabledCount,
+            channelName = primaryChannelName,
+            text = text,
+            initialTab = activePreviewTab,
+            onChangeVideo = {
+                videoPickerLauncher.launch(
+                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)
+                )
+            },
+            onChangeThumbnail = {
+                thumbnailPickerLauncher.launch(
+                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                )
+            },
+            onDismiss = { previewDialogTab = null }
+        )
+    }
+
     if (state.showDuplicateWarning) {
         AlertDialog(
             onDismissRequest = onDismissDuplicateWarning,
@@ -977,6 +1075,7 @@ private fun CustomThumbnailCard(
     isShortMode: Boolean,
     text: StudioText,
     onPickThumbnail: () -> Unit,
+    onPreviewThumbnail: () -> Unit,
     onClearThumbnail: () -> Unit
 ) {
     Card(
@@ -1059,7 +1158,9 @@ private fun CustomThumbnailCard(
                             .width(120.dp)
                             .height(68.dp)
                             .clip(MaterialTheme.shapes.small)
-                            .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                            .clickable(onClick = onPreviewThumbnail)
+                            .testTag("preview_custom_thumbnail_box"),
                         contentAlignment = Alignment.Center
                     ) {
                         val bmp = thumbnailPreviewBitmap
@@ -1165,7 +1266,8 @@ private fun CustomThumbnailCard(
 @Composable
 private fun YouTubeFeedPreviewCard(
     state: StudioUiState,
-    text: StudioText
+    text: StudioText,
+    onPreviewMedia: () -> Unit
 ) {
     val firstEnabledChannel = remember(state.channels) {
         state.channels.firstOrNull { it.isEnabledForUpload } ?: state.channels.firstOrNull()
@@ -1222,7 +1324,12 @@ private fun YouTubeFeedPreviewCard(
                     .fillMaxWidth()
                     .height(176.dp)
                     .clip(MaterialTheme.shapes.medium)
-                    .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                    .clickable(
+                        enabled = state.selectedVideo != null || previewBmp != null,
+                        onClick = onPreviewMedia
+                    )
+                    .testTag("feed_preview_media_box"),
                 contentAlignment = Alignment.Center
             ) {
                 if (previewBmp != null) {
@@ -1240,6 +1347,22 @@ private fun YouTubeFeedPreviewCard(
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(36.dp)
                     )
+                }
+                if (state.selectedVideo != null) {
+                    Surface(
+                        shape = CircleShape,
+                        color = Color.Black.copy(alpha = 0.68f),
+                        modifier = Modifier.size(48.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Filled.PlayArrow,
+                                contentDescription = text.playDesc,
+                                tint = Color.White,
+                                modifier = Modifier.size(28.dp)
+                            )
+                        }
+                    }
                 }
                 Surface(
                     shape = MaterialTheme.shapes.small,

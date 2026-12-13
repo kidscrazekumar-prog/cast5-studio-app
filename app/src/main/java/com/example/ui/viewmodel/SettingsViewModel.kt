@@ -57,7 +57,8 @@ data class SettingsUiState(
     val kaizenContributorNames: List<String> = emptyList(),
     val kaizenShippedCount: Int = 0,
     val wifiOnlyUpload: Boolean = false,
-    val defaultPrivacy: String = "private"
+    val defaultPrivacy: String = "private",
+    val darkMode: Boolean = true
 )
 
 private data class SettingsInteractionState(
@@ -130,12 +131,25 @@ class SettingsViewModel(
                 initialValue = emptyList<String>() to 0
             )
 
+    private data class SettingsPreferencesSnapshot(
+        val language: AppLanguage,
+        val wifiOnly: Boolean,
+        val defaultPrivacy: String,
+        val darkMode: Boolean
+    )
+
     private val preferencesGroupFlow = combine(
         preferencesManager.languageFlow,
         preferencesManager.wifiOnlyUploadFlow,
-        preferencesManager.defaultPrivacyFlow
-    ) { language, wifiOnly, defaultPrivacy ->
-        Triple(language, wifiOnly, defaultPrivacy)
+        preferencesManager.defaultPrivacyFlow,
+        preferencesManager.darkModeFlow
+    ) { language, wifiOnly, defaultPrivacy, darkMode ->
+        SettingsPreferencesSnapshot(
+            language = language,
+            wifiOnly = wifiOnly,
+            defaultPrivacy = defaultPrivacy,
+            darkMode = darkMode
+        )
     }
 
     val uiState: StateFlow<SettingsUiState> = combine(
@@ -144,7 +158,7 @@ class SettingsViewModel(
         kaizenSummaryFlow,
         interaction
     ) { prefs, ticketsResult, kaizenSummary, draft ->
-        val (language, wifiOnly, defaultPrivacy) = prefs
+        val language = prefs.language
         val ticketsState = when (ticketsResult) {
             TicketsLoadResult.Loading -> SupportTicketsUiState.Loading
             is TicketsLoadResult.Loaded -> SupportTicketsUiState.Success(ticketsResult.tickets)
@@ -172,8 +186,9 @@ class SettingsViewModel(
             snackbarMessage = draft.snackbarMessage,
             kaizenContributorNames = kaizenSummary.first,
             kaizenShippedCount = kaizenSummary.second,
-            wifiOnlyUpload = wifiOnly,
-            defaultPrivacy = defaultPrivacy
+            wifiOnlyUpload = prefs.wifiOnly,
+            defaultPrivacy = prefs.defaultPrivacy,
+            darkMode = prefs.darkMode
         )
     }.stateIn(
         scope = viewModelScope,
@@ -195,6 +210,12 @@ class SettingsViewModel(
     fun updateDefaultPrivacy(privacy: String) {
         viewModelScope.launch {
             preferencesManager.setDefaultPrivacy(privacy)
+        }
+    }
+
+    fun toggleDarkMode(enabled: Boolean) {
+        viewModelScope.launch {
+            preferencesManager.setDarkMode(enabled)
         }
     }
 

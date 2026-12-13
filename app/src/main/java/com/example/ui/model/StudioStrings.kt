@@ -453,4 +453,30 @@ data class StudioText(val lang: AppLanguage) {
     val feedPreviewUntitled get() = if (hi) "आपका वीडियो टाइटल यहाँ दिखेगा..." else "Your video title appears here..."
     val feedPreviewChannelFallback get() = if (hi) "आपका YouTube चैनल" else "Your YouTube Channel"
     val aiThumbnailHookLabel get() = if (hi) "थंबनेल टेक्स्ट हुक सुझाव" else "Thumbnail Visual Hook"
+
+    // Video Playback & Thumbnail Preview Dialog
+    val previewVideoBtn get() = if (hi) "प्रीव्यू / चलाएँ" else "Preview"
+    val previewDialogTitle get() = if (hi) "ब्रॉडकास्ट प्रीव्यू" else "Broadcast Preview"
+    val tabVideoPlayback get() = if (hi) "वीडियो चलाएँ" else "Video Playback"
+    val tabThumbnailPreview get() = if (hi) "थंबनेल प्रीव्यू" else "Thumbnail Check"
+    val playDesc get() = if (hi) "वीडियो चलाएँ" else "Play video"
+    val pauseDesc get() = if (hi) "वीडियो रोकें" else "Pause video"
+    val replayDesc get() = if (hi) "फिर से चलाएँ" else "Replay video"
+    val muteDesc get() = if (hi) "आवाज़ बंद करें" else "Mute audio"
+    val unmuteDesc get() = if (hi) "आवाज़ चालू करें" else "Unmute audio"
+    val previewDoneBtn get() = if (hi) "तैयार है" else "Looks Good"
+    val previewThumbnailSourceCustom get() = if (hi) "कस्टम थंबनेल सक्रिय" else "Custom Thumbnail Active"
+    val previewThumbnailSourceFrame get() = if (hi) "ऑटो वीडियो फ़्रेम प्रीव्यू" else "Auto Video Frame Preview"
+    val previewPlaybackError get() = if (hi) "इस डिवाइस पर यह वीडियो फॉर्मेट प्रीव्यू में नहीं चल सका, लेकिन आप इसे अपलोड कर सकते हैं।" else "Unable to play this video format in preview, though it can still be uploaded."
+    val previewNoVideoSelected get() = if (hi) "प्रीव्यू करने के लिए पहले कोई वीडियो चुनें।" else "Select a video first to preview playback."
+    val previewNoThumbnailYet get() = if (hi) "अभी कोई कस्टम थंबनेल या वीडियो फ़्रेम उपलब्ध नहीं है।" else "No thumbnail or video frame available yet."
+    fun previewReadinessSummary(enabledChannels: Int, privacy: String) = if (hi) {
+        "$enabledChannels/5 चैनल • ${privacy.uppercase()}"
+    } else {
+        "$enabledChannels/5 Channels • ${privacy.uppercase()}"
+    }
+
+    // Settings Dark Mode Toggle
+    val darkModeTitle get() = if (hi) "डार्क मोड (स्टूडियो थीम)" else "Dark Mode"
+    val darkModeDesc get() = if (hi) "कम रोशनी में आरामदायक स्टूडियो प्रबंधन के लिए डार्क थीम चालू रखें।" else "Keep dark studio theme enabled for comfortable low-light management."
 }

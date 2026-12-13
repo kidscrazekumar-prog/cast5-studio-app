@@ -460,6 +460,7 @@ private fun Cast5StudioHome(
                                 text = text,
                                 onBack = { navController.popBackStack() },
                                 onToggleLanguage = studioViewModel::toggleLanguage,
+                                onToggleDarkMode = settingsViewModel::toggleDarkMode,
                                 onToggleWifiOnly = settingsViewModel::toggleWifiOnlyUpload,
                                 onDefaultPrivacyChange = settingsViewModel::updateDefaultPrivacy,
                                 onSupportCategoryChange = settingsViewModel::updateSupportCategory,

@@ -47,6 +47,7 @@ class PreferencesManager(private val context: Context) {
     private val keyLanguage = stringPreferencesKey("app_language")
     private val keyDefaultPrivacy = stringPreferencesKey("default_privacy")
     private val keyWifiOnlyUpload = booleanPreferencesKey("wifi_only_upload")
+    private val keyDarkMode = booleanPreferencesKey("dark_mode_enabled")
 
     private val keyDraftTitle = stringPreferencesKey("draft_title")
     private val keyDraftDescription = stringPreferencesKey("draft_description")
@@ -70,6 +71,10 @@ class PreferencesManager(private val context: Context) {
         prefs[keyWifiOnlyUpload] ?: false
     }
 
+    val darkModeFlow: Flow<Boolean> = context.dataStore.data.map { prefs ->
+        prefs[keyDarkMode] ?: true
+    }
+
     suspend fun setLanguage(language: AppLanguage) {
         context.dataStore.edit { prefs ->
             prefs[keyLanguage] = language.code
@@ -85,6 +90,12 @@ class PreferencesManager(private val context: Context) {
     suspend fun setWifiOnlyUpload(wifiOnly: Boolean) {
         context.dataStore.edit { prefs ->
             prefs[keyWifiOnlyUpload] = wifiOnly
+        }
+    }
+
+    suspend fun setDarkMode(enabled: Boolean) {
+        context.dataStore.edit { prefs ->
+            prefs[keyDarkMode] = enabled
         }
     }
 

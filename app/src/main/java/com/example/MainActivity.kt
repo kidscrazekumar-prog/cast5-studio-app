@@ -6,7 +6,10 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.core.content.IntentCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.ai.configureAppCheck
 import com.example.ui.Cast5App
 import com.example.ui.theme.Cast5StudioTheme
@@ -25,7 +28,9 @@ class MainActivity : ComponentActivity() {
 
         enableEdgeToEdge()
         setContent {
-            Cast5StudioTheme {
+            val prefs = remember(applicationContext) { applicationContext.appContainer().preferencesManager }
+            val darkMode by prefs.darkModeFlow.collectAsStateWithLifecycle(initialValue = true)
+            Cast5StudioTheme(darkTheme = darkMode) {
                 Cast5App(
                     sharedVideoUriFlow = sharedVideoUriFlow.asStateFlow(),
                     onConsumeSharedVideoUri = { sharedVideoUriFlow.value = null }

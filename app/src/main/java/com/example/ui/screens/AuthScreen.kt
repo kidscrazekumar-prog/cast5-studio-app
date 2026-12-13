@@ -158,7 +158,10 @@ fun AuthScreen(
                             .fillMaxSize()
                             .background(
                                 Brush.verticalGradient(
-                                    colors = listOf(Color.Transparent, Color(0xEE1A1A24))
+                                    colors = listOf(
+                                        Color.Transparent,
+                                        MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.94f)
+                                    )
                                 )
                             )
                     )

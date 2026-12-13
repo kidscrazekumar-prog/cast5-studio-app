@@ -26,10 +26,12 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.AccountCircle
+import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Gavel
+import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.PrivacyTip
 import androidx.compose.material.icons.filled.SupportAgent
 import androidx.compose.material.icons.filled.TipsAndUpdates
@@ -79,6 +81,7 @@ fun SettingsScreen(
     text: StudioText,
     onBack: () -> Unit,
     onToggleLanguage: () -> Unit,
+    onToggleDarkMode: (Boolean) -> Unit,
     onToggleWifiOnly: (Boolean) -> Unit,
     onDefaultPrivacyChange: (String) -> Unit,
     onSupportCategoryChange: (String) -> Unit,
@@ -226,6 +229,36 @@ fun SettingsScreen(
                                 Spacer(Modifier.width(6.dp))
                                 Text(text.signOutLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
+                        }
+
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onToggleDarkMode(!state.darkMode) }
+                                .padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (state.darkMode) Icons.Filled.DarkMode else Icons.Filled.LightMode,
+                                contentDescription = text.darkModeTitle,
+                                tint = if (state.darkMode) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(text = text.darkModeTitle, style = MaterialTheme.typography.titleSmall)
+                                Text(
+                                    text = text.darkModeDesc,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Switch(
+                                checked = state.darkMode,
+                                onCheckedChange = onToggleDarkMode,
+                                modifier = Modifier.testTag("settings_dark_mode_switch")
+                            )
                         }
 
                         HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
